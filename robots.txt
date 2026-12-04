@@ -1,3 +1,5 @@
 User-agent: *
 Disallow: /owner/
+Disallow: /private/
+Disallow: /pe-training.html
 Sitemap: https://xohopathi.in/sitemap.xml

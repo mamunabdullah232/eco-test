@@ -1,5 +1,5 @@
 'use strict';
-const CONFIG={nmmsYear:2026,sebaYear:2027,ahsecYear:2027,youtube:'https://www.youtube.com/@xohopathi',whatsapp:'https://chat.whatsapp.com/JRFtUEqDKnz0rQMYOrTxVC'};
+const CONFIG={nmmsYear:2026,sebaYear:2027,ahsecYear:2027};
 const $=id=>document.getElementById(id);
 const escapeHTML=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let catalog=[],subjectFilter='All',searchTerm='';
@@ -20,11 +20,10 @@ function resourceLinks(keys){return `<div class="resource-list">${keys.map(key=>
 function heading(title,count=''){return `<div class="page-heading"><h1>${title}</h1>${count?`<span class="count">${count}</span>`:''}</div>`;}
 function sectionHeading(title){return `<div class="section-heading"><h2>${title}</h2></div>`;}
 function renderHome(){
- $('pageContent').innerHTML=heading('Home')+`<section class="exam-grid home-exams" aria-label="Exam sections">
+ $('pageContent').innerHTML=heading('Home')+`<a class="pe-training-banner" href="pe-training.html"><span class="pe-training-kicker">PASSWORD-PROTECTED TRAINING</span><strong class="pe-training-title">PE 2027 TRAINING SIMULATOR</strong><span class="pe-training-action">Open simulator</span></a><section class="exam-grid home-exams" aria-label="Exam sections">
  <a class="exam-card nmms" href="#nmms-2026"><span class="exam-year">2026 <span class="exam-soon"><i aria-hidden="true"></i>Exam soon</span></span><b>NMMS</b><span class="card-action">Open section <span aria-hidden="true">→</span></span></a>
  <a class="exam-card seba" href="#seba-2027"><span class="exam-year">2027</span><b>SEBA</b><span class="card-action">Open section <span aria-hidden="true">→</span></span></a>
- <a class="exam-card ahsec" href="#ahsec-2027"><span class="exam-year">2027</span><b>AHSEC</b><span class="card-action">Open section <span aria-hidden="true">→</span></span></a></section>
- <div class="community-links"><a class="youtube" href="${CONFIG.youtube}" target="_blank" rel="noopener noreferrer"><span>▶ Xohopathi YouTube</span><span aria-hidden="true">↗</span></a><a class="whatsapp" href="${CONFIG.whatsapp}" target="_blank" rel="noopener noreferrer"><span>WhatsApp Group</span><span aria-hidden="true">↗</span></a></div>`;
+ <a class="exam-card ahsec" href="#ahsec-2027"><span class="exam-year">2027</span><b>AHSEC</b><span class="card-action">Open section <span aria-hidden="true">→</span></span></a></section>`;
 }
 function breadcrumbs(items){return '<nav class="breadcrumb" aria-label="Breadcrumb">'+[{title:'Home',route:'home'},...items].map((item,i)=>(i?'<span aria-hidden="true">›</span>':'')+(item.route?'<a href="#'+item.route+'">'+escapeHTML(item.title)+'</a>':'<span aria-current="page">'+escapeHTML(item.title)+'</span>')).join('')+'</nav>';}
 function menuCards(items){return '<div class="menu-grid">'+items.map(item=>'<a class="menu-card" href="#'+item.route+'"><span><b>'+escapeHTML(item.title)+'</b>'+(item.detail?'<small>'+escapeHTML(item.detail)+'</small>':'')+'</span><span class="arrow" aria-hidden="true">→</span></a>').join('')+'</div>';}
@@ -148,7 +147,7 @@ function renderNMMSInformation(){
  <section class="content-block nmms-sources"><h3>Official sources / <span lang="as">চৰকাৰী উৎস</span></h3><ul><li><a href="https://bidyarthi.co.in/" target="_blank" rel="noopener noreferrer">Assam Bidyarthi: current applications and results ↗</a></li><li><a href="https://madhyamik.assam.gov.in/frontimpotentdata/nmmss-scholarship" target="_blank" rel="noopener noreferrer">Directorate of Secondary Education, Assam: exam overview ↗</a></li><li><a href="https://www.education.gov.in/sites/upload_files/mhrd/files/document-reports/MoE_AR_En.pdf" target="_blank" rel="noopener noreferrer">Ministry of Education Annual Report 2024–25: eligibility, selection and renewal ↗</a></li><li><a href="https://scholarships.gov.in/" target="_blank" rel="noopener noreferrer">National Scholarship Portal: scholarship applications and renewal ↗</a></li></ul><p class="scope-note">Eligibility and selection details use the Ministry’s updated scheme summary; older Assam overview material still shows the former ₹1.5 lakh income ceiling. Current ceiling: ₹3.5 lakh. The supplied 2025 Assam result booklet was also consulted for the NSP process and historical result dates.</p></section>
  </section>`;
 }
-function renderYouTube(){$('pageContent').innerHTML='<div class="breadcrumb"><a href="#home">Home</a><span>›</span><span>YouTube</span></div>'+heading('YouTube')+`<section class="youtube-card"><img src="assets/channel-banner.png" width="1672" height="941" alt="Xohopathi — Your Digital Companion"><div class="youtube-details"><h2>Xohopathi</h2><p>@xohopathi</p><a class="button youtube-cta" href="${CONFIG.youtube}" target="_blank" rel="noopener noreferrer">Open YouTube channel ↗</a></div></section><div class="community-links"><a href="${CONFIG.whatsapp}" class="whatsapp" target="_blank" rel="noopener noreferrer">WhatsApp Group ↗</a><a href="#home">Mock tests &amp; materials →</a></div>`;}
+function renderYouTube(){location.replace('private/');}
 function renderPage(){
  clearTimeout(examClockTimeout);
  let route=currentRoute();const legacy={'mock-tests':'home',practice:'home','study-materials':'home',materials:'home','previous-papers':'home',exams:'home'};if(legacy[route]){location.replace('#'+legacy[route]);return;}

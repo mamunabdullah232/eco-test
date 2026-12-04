@@ -35,3 +35,9 @@
 .exam-clock-finished .exam-clock-unit:last-child{color:inherit;background:#053837;border-color:#ffffff40}
 @media(max-width:760px){.exam-clock{grid-template-columns:minmax(0,1fr);gap:1rem}.exam-clock-unit strong{font-size:clamp(2rem,8vw,3rem)}}
 @media(max-width:360px){.exam-clock{padding:.85rem}.exam-clock-unit span{font-size:.72rem}.exam-clock-unit{border-radius:9px}}
+
+/* PE training entry */
+.navigation{grid-template-columns:repeat(5,minmax(0,1fr))}.pe-training-banner{display:flex;flex-direction:column;align-items:flex-start;gap:.7rem;margin:0 0 1.5rem;padding:clamp(1.2rem,4vw,2.4rem);border:2px solid #c4922f;border-radius:14px;background:#073c3b;color:white;box-shadow:0 8px 25px #073c3b16}.pe-training-kicker{font-size:.85rem;font-weight:650;letter-spacing:.1em;color:#ffe3a1}.pe-training-title{font-size:clamp(1.8rem,4.5vw,3.2rem);font-weight:850;line-height:1.12;letter-spacing:-.025em;color:#ffe3a1;animation:pe-title-blink 1.8s ease-in-out infinite}.pe-training-action{font-size:1rem;font-weight:650;display:inline-block;padding:.6rem 1rem;border:1px solid #ffe3a1;border-radius:7px;color:white}.pe-training-banner:hover{border-color:#ffe3a1}.pe-training-banner:focus-visible{outline:3px solid #b18129;outline-offset:4px}.footer{flex-wrap:wrap}.footer>div{flex-wrap:wrap}
+@keyframes pe-title-blink{0%,100%{opacity:1}50%{opacity:.35}}
+@media(prefers-reduced-motion:reduce){.pe-training-title{animation:none}}
+@media(max-width:760px){.navigation{grid-template-columns:repeat(3,minmax(0,1fr))}.pe-training-banner{gap:.8rem}.pe-training-kicker{font-size:.75rem}.pe-training-title{font-size:clamp(1.8rem,7.5vw,2.5rem)}}
