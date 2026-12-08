@@ -1,0 +1,158 @@
+import { defaults, kinds, fail, text, record } from '../common.mjs';
+
+const encoder = new TextEncoder();
+const hex = bytes => [...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,'0')).join('');
+const randomHex = length => hex(crypto.getRandomValues(new Uint8Array(length)));
+const digest = async value => hex(await crypto.subtle.digest('SHA-256',encoder.encode(value)));
+const equal = (a,b) => { if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false; let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0; };
+const decode = row => row && ({...JSON.parse(row.payload),id:row.id,status:row.status,position:row.position,updated:row.updated});
+const security = {
+  'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Frame-Options':'DENY',
+  'Permissions-Policy':'camera=(), microphone=(), geolocation=()',
+  'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+};
+const jsonResponse=(data,status=200,extra={})=>new Response(JSON.stringify(data),{status,headers:{...security,'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...extra}});
+async function limitedBody(request,limit=100000) {
+  if(Number(request.headers.get('Content-Length'))>limit)throw fail(413,'The file or request is too large.');
+  const reader=request.body?.getReader();if(!reader)return new Uint8Array();const chunks=[];let length=0;
+  while(true){const {done,value}=await reader.read();if(done)break;length+=value.length;if(length>limit){await reader.cancel();throw fail(413,'The file or request is too large.');}chunks.push(value);}
+  const data=new Uint8Array(length);let offset=0;for(const chunk of chunks){data.set(chunk,offset);offset+=chunk.length;}return data;
+}
+async function readJSON(request){
+  if(!request.headers.get('Content-Type')?.startsWith('application/json'))throw fail(415,'Send JSON data.');
+  try{const value=JSON.parse(new TextDecoder().decode(await limitedBody(request)));if(!value||Array.isArray(value)||typeof value!=='object')throw Error();return value;}
+  catch(error){if(error.status)throw error;throw fail(400,'The submitted data could not be read.');}
+}
+export default {
+  async fetch(request,env) {
+    const url=new URL(request.url),path=url.pathname,method=request.method;
+    try {
+      if(!['GET','HEAD','POST','PUT','DELETE'].includes(method))throw fail(405,'Method not allowed.');
+      if(!['GET','HEAD'].includes(method)){
+        if(request.headers.get('Origin')!==url.origin||request.headers.get('Sec-Fetch-Site')==='cross-site')throw fail(403,'Open the admin page on this website and try again.');
+      }
+      if(!path.startsWith('/api/')&&!path.startsWith('/media/')){
+        if(!['GET','HEAD'].includes(method))throw fail(405,'Method not allowed.');
+        const assetURL=new URL(request.url);if(['/admin','/admin/'].includes(path))assetURL.pathname='/admin.html';
+        const asset=await env.ASSETS.fetch(new Request(assetURL,request));
+        const response=new Response(asset.body,asset);for(const [name,value]of Object.entries(security))response.headers.set(name,value);
+        if(['/admin','/admin/','/admin.html'].includes(path))response.headers.set('X-Robots-Tag','noindex, nofollow');return response;
+      }
+      if(!env.DB)throw fail(503,'The school database has not been connected yet.');
+      const db=env.DB;
+      const first=(sql,...args)=>db.prepare(sql).bind(...args).first();
+      const run=(sql,...args)=>db.prepare(sql).bind(...args).run();
+      const all=async(sql,...args)=>(await db.prepare(sql).bind(...args).all()).results;
+      const list=async(kind,includeDrafts=false)=>(await all(`SELECT * FROM records WHERE kind=? ${includeDrafts?'':"AND status='published'"} ORDER BY position,created DESC`,kind)).map(decode);
+      const settings=async()=>({...defaults,...JSON.parse((await first('SELECT payload FROM settings WHERE id=1'))?.payload||'{}')});
+      const auth=()=>first('SELECT username,salt,verifier,version FROM admin_auth WHERE id=1');
+      const currentAuth=await auth();
+      const session=async()=>{
+        const token=request.headers.get('Cookie')?.match(/(?:^|;\s*)jhss_session=([a-f0-9]{64})(?:;|$)/)?.[1];
+        if(!token||!currentAuth)return null;
+        return first('SELECT * FROM sessions WHERE token=? AND expires>? AND credential=?',await digest(token),Date.now(),currentAuth.version);
+      };
+      const checkMedia=async(value,imageOnly)=>{
+        const upload=await first('SELECT mime FROM uploads WHERE id=?',value.slice(7));
+        if(!upload||(imageOnly&&!upload.mime.startsWith('image/')))throw fail(400,imageOnly?'Choose an uploaded photograph.':'The attached file is missing. Please upload it again.');
+      };
+      const auditStatement=(action,id)=>db.prepare('INSERT INTO audit(action,record_id,at) VALUES (?,?,?)').bind(action,id,new Date().toISOString());
+      async function throttle(scope,limit=8){
+        const key=scope+':'+await digest(request.headers.get('CF-Connecting-IP')||'local');const now=Date.now();
+        const result=await first(`INSERT INTO attempts(key,count,reset) VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN reset<? THEN 1 ELSE count+1 END,reset=CASE WHEN reset<? THEN excluded.reset ELSE reset END RETURNING count,reset`,key,now+900000,now,now);
+        if(result.count>limit)throw fail(429,'Too many attempts. Please try again in 15 minutes.');return key;
+      }
+      if(path==='/api/auth'&&method==='GET')return jsonResponse({kind:'pbkdf2-client-v1',salt:currentAuth?.salt||'',needsSetup:!currentAuth,setupEnabled:!currentAuth&&typeof env.SETUP_TOKEN==='string'&&env.SETUP_TOKEN.length>=24});
+      if(path==='/api/setup'&&method==='POST'){
+        if(currentAuth)throw fail(409,'The admin login has already been configured.');
+        if(typeof env.SETUP_TOKEN!=='string'||env.SETUP_TOKEN.length<24)throw fail(503,'Add a SETUP_TOKEN secret in Cloudflare before setting up the admin login.');
+        await throttle('setup',5);const input=await readJSON(request);
+        if(typeof input.setupToken!=='string'||input.setupToken.length>512||!equal(await digest(input.setupToken),await digest(env.SETUP_TOKEN)))throw fail(403,'The setup key is incorrect.');
+        const username=text(input.username,64,true);if(!/^[a-zA-Z0-9_.-]{3,64}$/.test(username))throw fail(400,'Use 3–64 letters, numbers, dots, underscores or hyphens for the username.');
+        if(!/^[a-f0-9]{32}$/.test(input.salt||'')||!/^[a-f0-9]{64}$/.test(input.proof||''))throw fail(400,'Invalid password setup. Please refresh and try again.');
+        const result=await run('INSERT OR IGNORE INTO admin_auth(id,username,salt,verifier,version) VALUES (1,?,?,?,?)',username,input.salt,await digest(input.proof),randomHex(16));
+        if(result.meta.changes!==1)throw fail(409,'The admin login has already been configured.');
+        return jsonResponse({ok:true},201);
+      }
+      if(path==='/api/site'&&method==='GET'){
+        const [school,notices,faculty,slides]=await Promise.all([settings(),list('notices'),list('faculty'),list('slides')]);return jsonResponse({settings:school,notices,faculty,slides});
+      }
+      if(path==='/api/login'&&method==='POST'){
+        const attemptKey=await throttle('login');const input=await readJSON(request);
+        if(!currentAuth)throw fail(503,'The administrator must finish the first-time setup.');
+        if(!/^[a-f0-9]{64}$/.test(input.proof||''))throw fail(401,'The username or password is incorrect.');
+        const valid=equal(await digest(input.proof),currentAuth.verifier);
+        if(!valid||input.username!==currentAuth.username)throw fail(401,'The username or password is incorrect.');
+        const token=randomHex(32),csrf=randomHex(24);
+        await db.batch([
+          db.prepare('DELETE FROM attempts WHERE key=? OR reset<?').bind(attemptKey,Date.now()),
+          db.prepare('DELETE FROM sessions WHERE expires<? OR credential!=?').bind(Date.now(),currentAuth.version),
+          db.prepare('INSERT INTO sessions(token,csrf,expires,credential) VALUES (?,?,?,?)').bind(await digest(token),csrf,Date.now()+8*3600000,currentAuth.version)
+        ]);
+        return jsonResponse({ok:true,csrf},200,{'Set-Cookie':`jhss_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800; Secure`});
+      }
+      if(path.startsWith('/api/admin')){
+        const current=await session();if(!current)throw fail(401,'Please sign in to continue.');
+        if(!['GET','HEAD'].includes(method)&&!equal(request.headers.get('X-CSRF-Token'),current.csrf))throw fail(403,'Please refresh this page and try again.');
+        if(path==='/api/admin/session'&&method==='GET')return jsonResponse({username:currentAuth.username,csrf:current.csrf});
+        if(path==='/api/admin/logout'&&method==='POST'){await run('DELETE FROM sessions WHERE token=?',current.token);return jsonResponse({ok:true},200,{'Set-Cookie':'jhss_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure'});}
+        if(path==='/api/admin/export'&&method==='GET')return jsonResponse({version:1,exportedAt:new Date().toISOString(),settings:await settings(),...Object.fromEntries(await Promise.all(kinds.map(async kind=>[kind,await list(kind,true)])))},200,{'Content-Disposition':'attachment; filename="jaluguti-content-backup.json"'});
+        if(path==='/api/admin/settings'&&method==='PUT'){
+          const input=await readJSON(request),value={};for(const key of Object.keys(defaults))value[key]=text(input[key]??'',['about','principalMessage','academics'].includes(key)?12000:500,key==='schoolName');
+          if(value.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.email))throw fail(400,'Please enter a valid school email address.');
+          if(value.principalPhoto){if(!/^\/media\/[a-f0-9]{32}$/.test(value.principalPhoto))throw fail(400,'Choose an uploaded principal photograph.');await checkMedia(value.principalPhoto,true);}
+          await db.batch([db.prepare('INSERT INTO settings(id,payload) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload').bind(JSON.stringify(value)),auditStatement('settings.update','school')]);return jsonResponse({ok:true});
+        }
+        if(path==='/api/admin/uploads'&&method==='POST'){
+          if(!env.FILES)throw fail(503,'File storage has not been connected yet.');
+          const content=await limitedBody(request,10*1024*1024+65536);
+          let form;try{form=await new Request(request.url,{method:'POST',headers:{'Content-Type':request.headers.get('Content-Type')||''},body:content}).formData();}catch{throw fail(400,'Choose a file to upload.');}
+          const file=form.get('file');if(!file||typeof file.arrayBuffer!=='function'||!file.size||file.size>10*1024*1024)throw fail(400,'Choose a PDF, JPEG, PNG or WebP file, up to 10 MB.');
+          const bytes=new Uint8Array(await file.arrayBuffer()),start=new TextDecoder().decode(bytes.slice(0,12));let mime='';
+          if(start.startsWith('%PDF-'))mime='application/pdf';
+          else if([137,80,78,71,13,10,26,10].every((b,i)=>bytes[i]===b))mime='image/png';
+          else if(bytes[0]===255&&bytes[1]===216&&bytes[2]===255)mime='image/jpeg';
+          else if(start.startsWith('RIFF')&&start.slice(8,12)==='WEBP')mime='image/webp';
+          if(!mime||mime!==file.type)throw fail(400,'Upload a genuine PDF, JPEG, PNG or WebP file.');
+          const id=randomHex(16),name=String(file.name).replace(/[\x00-\x1f\x7f"\\/]/g,'').slice(0,180)||'document';
+          // Reserve capacity atomically before writing. Failed KV writes release it.
+          const result=await run('INSERT INTO uploads(id,mime,name,size,created) SELECT ?,?,?,?,? WHERE (SELECT COALESCE(SUM(size),0) FROM uploads)+?<=?',id,mime,name,file.size,new Date().toISOString(),file.size,900*1024*1024);
+          if(result.meta.changes!==1)throw fail(413,'The free file-storage allowance is nearly full. Download a backup and contact the website administrator.');
+          try{await env.FILES.put(id,bytes.buffer);}catch(error){await run('DELETE FROM uploads WHERE id=?',id);throw error;}
+          return jsonResponse({url:`/media/${id}`,name,mime},201);
+        }
+        const match=path.match(/^\/api\/admin\/(notices|faculty|slides)(?:\/([a-f0-9-]{36}))?$/);
+        if(match){const[,kind,id]=match;
+          if(method==='GET'&&!id)return jsonResponse({items:await list(kind,true)});
+          const existing=id&&await first('SELECT * FROM records WHERE id=? AND kind=?',id,kind);if(id&&!existing)throw fail(404,'This item no longer exists.');
+          if((method==='POST'&&!id)||(method==='PUT'&&id)){
+            const input=await readJSON(request);if(existing&&input.updated!==existing.updated)throw fail(409,'Someone else changed this item. Reload the list before editing again.');
+            const value=record(kind,input);for(const key of ['photo','attachment'])if(value.payload[key])await checkMedia(value.payload[key],key==='photo');
+            const recordId=id||crypto.randomUUID(),now=new Date(Math.max(Date.now(),existing?Date.parse(existing.updated)+1:0)).toISOString();
+            const statement=existing?db.prepare('UPDATE records SET payload=?,status=?,position=?,updated=? WHERE id=? AND kind=? AND updated=?').bind(JSON.stringify(value.payload),value.status,value.position,now,id,kind,input.updated):db.prepare('INSERT INTO records(id,kind,payload,status,position,created,updated) VALUES (?,?,?,?,?,?,?)').bind(recordId,kind,JSON.stringify(value.payload),value.status,value.position,now,now);
+            const result=await statement.run();if(result.meta.changes!==1)throw fail(409,'Someone else changed this item. Reload the list before editing again.');
+            await auditStatement(`${kind}.${existing?'update':'create'}`,recordId).run();return jsonResponse({item:decode(await first('SELECT * FROM records WHERE id=?',recordId))},existing?200:201);
+          }
+          if(method==='DELETE'&&id){const input=await readJSON(request);const result=await run('DELETE FROM records WHERE id=? AND kind=? AND updated=?',id,kind,input.updated||'');if(result.meta.changes!==1)throw fail(409,'Someone else changed this item. Reload the list before deleting.');await auditStatement(`${kind}.delete`,id).run();return jsonResponse({ok:true});}
+        }
+        throw fail(404,'Page not found.');
+      }
+      const mediaMatch=path.match(/^\/media\/([a-f0-9]{32})$/);
+      if(mediaMatch&&['GET','HEAD'].includes(method)){
+        if(!env.FILES)throw fail(503,'File storage has not been connected yet.');
+        const upload=await first('SELECT * FROM uploads WHERE id=?',mediaMatch[1]);if(!upload)throw fail(404,'File not found.');
+        const published=await first("SELECT 1 FROM records WHERE status='published' AND (json_extract(payload,'$.photo')=? OR json_extract(payload,'$.attachment')=?) LIMIT 1",path,path);
+        if(!published&&(await settings()).principalPhoto!==path&&!await session())throw fail(404,'File not found.');
+        const bytes=await env.FILES.get(mediaMatch[1],'arrayBuffer');
+        if(!bytes)throw fail(503,'This upload is still becoming available. Please try again shortly.');
+        return new Response(method==='HEAD'?null:bytes,{headers:{...security,'Content-Security-Policy':"default-src 'none'; sandbox",'Content-Type':upload.mime,'Cache-Control':'private, no-store','Content-Disposition':`${upload.mime==='application/pdf'?'attachment':'inline'}; filename*=UTF-8''${encodeURIComponent(upload.name)}`}});
+      }
+      throw fail(404,'Page not found.');
+    }catch(error){
+      let status=error.status||500,message=error.message;
+      if(!error.status&&/no such table/i.test(message)){status=503;message='The school database is connected but needs its initial tables. Run cloudflare/schema.sql in the D1 console.';}
+      if(status===500){console.error('School portal request failed:',error.message);message='The server could not complete this request. Please try again.';}
+      return jsonResponse({error:message},status);
+    }
+  }
+};

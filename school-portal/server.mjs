@@ -111,6 +111,7 @@ export async function createPortal(options = {}) {
       if (path === '/api/site' && req.method === 'GET') {
         return send(res, { settings: settings(), notices: records('notices'), faculty: records('faculty'), slides: records('slides') });
       }
+      if (path === '/api/auth' && req.method === 'GET') return send(res, {kind:'password',needsSetup:false});
       if (path === '/api/login' && req.method === 'POST') {
         const attemptKey = rateLimit(req, res);
         const input = await json(req);

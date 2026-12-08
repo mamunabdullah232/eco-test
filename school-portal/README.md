@@ -2,6 +2,8 @@
 
 A standalone school website with a password-protected publishing desk. The page structure takes inspiration from ADP College's notice board, faculty and campus-life sections; its branding, code and content are independent.
 
+**Cloudflare free deployment:** use [CLOUDFLARE.md](CLOUDFLARE.md). It documents the Pages build, D1 database, KV uploads and private first-time admin setup. The Node hosting instructions below describe the original portable server option.
+
 ## Included
 
 - Public Home, Our School, Academics, Notice Board, Faculties, Gallery and Contact pages.
