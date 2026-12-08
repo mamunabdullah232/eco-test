@@ -30,7 +30,7 @@ function drawList(){
   const [title,description,add]=titles[tab];
   $('workspace').innerHTML=`<div class="admin-section-head"><div><h2>${title}</h2><p>${description}</p></div><button class="button" id="newItem">${add}</button></div><div class="admin-list">${items.length?items.map(item=>`<article class="admin-item"><div><h3>${esc(item.title||item.name)}</h3><p><span class="status-badge ${item.status==='draft'?'draft':''}">${item.status==='published'?'Published':'Draft'}</span>${esc(tab==='notices'?`${item.date} · ${item.category}${item.pinned?' · Pinned':''}`:tab==='faculty'?`${item.designation}${item.subject?' · '+item.subject:''}${item.joiningDate?' · Joined '+item.joiningDate:' · Joining date not entered'}`:`Display order: ${item.position}`)}</p></div><div class="admin-item-actions"><button class="button secondary small" data-edit="${item.id}">Edit</button><button class="button danger small" data-delete="${item.id}">Delete</button></div></article>`).join(''):'<div class="inline-empty">No items yet. Add your first one to get started.</div>'}</div>`;
   $('newItem').onclick=()=>drawEditor(null);
-  if(tab==='faculty')mountFacultyImport($('workspace'),api,count=>toast(`Published ${count} faculty profiles.`));
+  if(tab==='faculty')mountFacultyImport($('workspace'),api,async count=>{toast(`Published ${count} faculty profiles.`);await loadTab();});
   document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>drawEditor(items.find(i=>i.id===b.dataset.edit)));
   document.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>deleteItem(items.find(i=>i.id===b.dataset.delete)));
 }
