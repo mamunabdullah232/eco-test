@@ -33,7 +33,9 @@ export default {
       }
       if(!path.startsWith('/api/')&&!path.startsWith('/media/')){
         if(!['GET','HEAD'].includes(method))throw fail(405,'Method not allowed.');
-        const assetURL=new URL(request.url);if(['/admin','/admin/'].includes(path))assetURL.pathname='/admin.html';
+        // Pages serves admin.html at its canonical extensionless /admin URL.
+        // Fetching /admin.html from ASSETS returns a redirect back to /admin.
+        const assetURL=new URL(request.url);if(path==='/admin/')assetURL.pathname='/admin';
         const asset=await env.ASSETS.fetch(new Request(assetURL,request));
         const response=new Response(asset.body,asset);for(const [name,value]of Object.entries(security))response.headers.set(name,value);
         if(['/admin','/admin/','/admin.html'].includes(path))response.headers.set('X-Robots-Tag','noindex, nofollow');return response;

@@ -9,11 +9,12 @@ try { ({Miniflare}=await import(process.env.MINIFLARE_MODULE ? pathToFileURL(pro
 catch(error) { if(error.code!=='ERR_MODULE_NOT_FOUND')throw error; }
 test('Cloudflare runtime: protected setup, login, D1 publishing, KV uploads and logout',{skip:!Miniflare},async t=>{
   const setupToken='local-runtime-test-setup-key-only';
-  const mf=new Miniflare({modules:true,scriptPath:fileURLToPath(new URL('../dist/_worker.js',import.meta.url)),compatibilityDate:'2026-08-06',d1Databases:['DB'],kvNamespaces:['FILES'],bindings:{SETUP_TOKEN:setupToken},serviceBindings:{ASSETS:async request=>{const path=new URL(request.url).pathname;return new Response(path==='/admin.html'?'Admin page':'Public page',{headers:{'Content-Type':'text/html'}});}}});
+  const mf=new Miniflare({modules:true,scriptPath:fileURLToPath(new URL('../dist/_worker.js',import.meta.url)),compatibilityDate:'2026-08-06',d1Databases:['DB'],kvNamespaces:['FILES'],bindings:{SETUP_TOKEN:setupToken},serviceBindings:{ASSETS:async request=>{const path=new URL(request.url).pathname;if(path==='/admin.html')return new Response(null,{status:308,headers:{Location:'/admin'}});return new Response(path==='/admin'?'Admin page':'Public page',{headers:{'Content-Type':'text/html'}});}}});
   t.after(()=>mf.dispose());
   const db=await mf.getD1Database('DB');await db.exec(await readFile(new URL('../cloudflare/schema.sql',import.meta.url),'utf8'));
   const origin='https://school.example';let cookie='',csrf='';
   const call=(path,method='GET',data,extra={})=>mf.dispatchFetch(origin+path,{method,headers:{Origin:origin,...(cookie?{Cookie:cookie,'X-CSRF-Token':csrf}:{}),...(data===undefined?{}:{'Content-Type':'application/json'}),...extra},...(data===undefined?{}:{body:JSON.stringify(data)})});
+  for(const path of ['/admin','/admin/']){const page=await call(path);assert.equal(page.status,200,'admin route must not redirect to itself');assert.equal(page.headers.get('Location'),null);assert.equal(await page.text(),'Admin page');}
   const authBefore=await(await call('/api/auth')).json();assert.equal(authBefore.needsSetup,true);assert.equal(authBefore.setupEnabled,true);
   assert.equal((await call('/api/admin/notices')).status,401);
   const salt=freshSalt(),proof=await passwordProof('runtime test password',salt);
