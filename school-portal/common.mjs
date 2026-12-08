@@ -2,10 +2,12 @@ export const defaults = {
   schoolName: 'PM SHRI Jaluguti Higher Secondary School',
   tagline: 'Learning today. Leading tomorrow.', location: 'Jaluguti, Assam',
   about: '', principalName: '', principalMessage: '', principalPhoto: '',
-  address: '', email: '', officeHours: '', academics: ''
+  address: '', email: '', officeHours: '', academics: '',
+  classes: 'VI–XII', medium: 'Assamese', udise: '18090301202', management: 'Department of Education'
 };
 export const kinds = ['notices', 'faculty', 'slides'];
 export const fail = (status, message) => Object.assign(new Error(message), { status });
+export const orderFaculty = items => [...items].sort((a,b) => (a.joiningDate || '9999-12-31').localeCompare(b.joiningDate || '9999-12-31') || a.name.localeCompare(b.name, 'en', {sensitivity:'base'}) || a.id.localeCompare(b.id));
 export const text = (value, max, required = false) => {
   if (typeof value !== 'string' || value.length > max || (required && !value.trim())) throw fail(400, 'Please check the required fields and their length.');
   return value.trim();
@@ -21,7 +23,9 @@ export function record(kind, body) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) throw fail(400, 'Choose a valid notice date.');
     payload = { title: text(body.title, 180, true), body: text(body.body, 16000), date, category, pinned: !!body.pinned, attachment: media(body.attachment), attachmentName: text(body.attachmentName || '', 200) };
   } else if (kind === 'faculty') {
-    payload = { name: text(body.name, 120, true), designation: text(body.designation, 120, true), subject: text(body.subject, 100), qualifications: text(body.qualifications, 300), biography: text(body.biography, 5000), photo: media(body.photo) };
+    const joiningDate = text(body.joiningDate || '', 10);
+    if (joiningDate && (!/^\d{4}-\d{2}-\d{2}$/.test(joiningDate) || Number.isNaN(Date.parse(joiningDate)) || new Date(`${joiningDate}T00:00:00Z`).toISOString().slice(0,10) !== joiningDate)) throw fail(400, 'Choose a valid date of joining this school.');
+    payload = { name: text(body.name, 120, true), designation: text(body.designation, 120, true), subject: text(body.subject, 100), qualifications: text(body.qualifications, 300), biography: text(body.biography, 5000), photo: media(body.photo), joiningDate };
   } else {
     payload = { title: text(body.title, 120, true), caption: text(body.caption, 300), alt: text(body.alt, 300, true), photo: media(body.photo) };
     if (!payload.photo) throw fail(400, 'Upload a photograph for this slide.');

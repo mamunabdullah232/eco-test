@@ -79,6 +79,10 @@ Back up the full data directory using SQLite's online backup API, a filesystem s
 
 Changing `ADMIN_PASSWORD_HASH` invalidates old sessions on restart. There is no email-based password reset; the hosting administrator rotates credentials using the setup flow or secure environment settings.
 
-## Not connected yet
+## Faculty directory and imports
 
-No Shiksha Setu account has been accessed and no student or personnel records have been imported. School-approved information and photos must be provided or entered by an authorised editor. Live government-portal synchronisation is outside this release.
+Faculty profiles sort by the date of joining this school, earliest first, with names used for ties and undated profiles last. The admin editor accepts an optional joining date. This date is distinct from joining government service.
+
+The faculty admin page includes a JSON import preview. It matches existing profiles by normalized name, preserves existing photographs, accepts optional portraits named after each person, and publishes through the same authenticated and validated APIs as manual editing. Duplicate names, invalid dates and unrelated fields are rejected or excluded. Import source data is kept out of the source repository. The public school profile uses classes, medium, UDISE and management information verified from the school’s Shiksha Setu profile; editors can update these in School information.
+
+This is a manual import, not an ongoing government-portal connection. Never import student records, private contact details, birthdays, financial information or authentication credentials.

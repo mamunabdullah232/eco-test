@@ -40,6 +40,12 @@ test('Cloudflare runtime: protected setup, login, D1 publishing, KV uploads and 
   assert.equal((await call('/api/admin/notices/'+item.id,'PUT',{...item,title:'Stale update'})).status,409);
   response=await call('/api/admin/faculty','POST',{name:'Test Faculty',designation:'Teacher',subject:'English',qualifications:'',biography:'',photo:'',status:'published',mobile:'123456789',birthday:'2000-01-01'});assert.equal(response.status,201);
   const faculty=(await(await call('/api/site')).json()).faculty[0];assert.equal('mobile' in faculty,false);assert.equal('birthday' in faculty,false);
+  for(const [name,joiningDate,position]of [['Recent','2022-05-23',0],['Earliest','1993-05-17',9999],['Same date A','2022-05-23',9]]){
+    response=await call('/api/admin/faculty','POST',{name,designation:'Teacher',subject:'',qualifications:'',biography:'',photo:'',joiningDate,position,status:'published'});assert.equal(response.status,201);
+  }
+  assert.deepEqual((await(await call('/api/site')).json()).faculty.map(p=>p.name),['Earliest','Recent','Same date A','Test Faculty']);
+  assert.deepEqual((await(await call('/api/admin/faculty')).json()).items.map(p=>p.name),['Earliest','Recent','Same date A','Test Faculty']);
+  assert.equal((await call('/api/admin/faculty','POST',{name:'Invalid',designation:'Teacher',subject:'',qualifications:'',biography:'',photo:'',joiningDate:'2025-02-29'})).status,400);
   const exportData=await(await call('/api/admin/export')).json();assert.equal(exportData.notices.length,1);assert.equal('verifier' in exportData,false);
   assert.equal((await call('/api/admin/notices/'+item.id,'DELETE',{updated:published.updated})).status,200);
   assert.equal((await mf.dispatchFetch(origin+upload.url)).status,404);

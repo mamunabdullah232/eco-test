@@ -1,4 +1,4 @@
-import { defaults, kinds, fail, text, record } from '../common.mjs';
+import { defaults, kinds, fail, text, record, orderFaculty } from '../common.mjs';
 
 const encoder = new TextEncoder();
 const hex = bytes => [...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,'0')).join('');
@@ -45,7 +45,7 @@ export default {
       const first=(sql,...args)=>db.prepare(sql).bind(...args).first();
       const run=(sql,...args)=>db.prepare(sql).bind(...args).run();
       const all=async(sql,...args)=>(await db.prepare(sql).bind(...args).all()).results;
-      const list=async(kind,includeDrafts=false)=>(await all(`SELECT * FROM records WHERE kind=? ${includeDrafts?'':"AND status='published'"} ORDER BY position,created DESC`,kind)).map(decode);
+      const list=async(kind,includeDrafts=false)=>{const rows=(await all(`SELECT * FROM records WHERE kind=? ${includeDrafts?'':"AND status='published'"} ORDER BY position,created DESC`,kind)).map(decode);return kind==='faculty'?orderFaculty(rows):rows;};
       const settings=async()=>({...defaults,...JSON.parse((await first('SELECT payload FROM settings WHERE id=1'))?.payload||'{}')});
       const auth=()=>first('SELECT username,salt,verifier,version FROM admin_auth WHERE id=1');
       const currentAuth=await auth();
