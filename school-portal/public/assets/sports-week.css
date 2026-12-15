@@ -1,0 +1,33 @@
+.nav-links a.sports-week-nav{color:#f3d39b}
+.sports-week{display:grid;grid-template-columns:350px minmax(0,1fr);margin-top:26px;margin-bottom:22px;background:#10283d;color:#fff;border-top:4px solid #b78a42;scroll-margin-top:85px}
+.sports-week-copy{padding:34px 29px 28px;background:#10283d;display:flex;flex-direction:column;justify-content:center}
+.sports-week-kicker{font-size:.8rem;line-height:1.6;color:#c8d6e1;margin-bottom:19px;max-width:250px}
+.sports-week h1{font-size:3rem;line-height:1.08;letter-spacing:-.02em;margin:0 0 26px;color:#fff;font-weight:400}
+.sports-week h1 span{display:block;color:#e9c285}
+.sports-week-date-label{color:#c3d0dc;text-transform:uppercase;letter-spacing:.13em;font-size:.75rem;margin-bottom:6px}
+.sports-week-dates{display:flex;align-items:center;gap:9px;font-family:Georgia,'Times New Roman',serif;line-height:1.15;font-variant-numeric:lining-nums tabular-nums;white-space:nowrap}
+.sports-week-dates time{font-size:4.1rem;color:#fff;letter-spacing:-.05em}
+.sports-week-dates>span{font-size:1.6rem;color:#c49b5d}
+.sports-week-month{font-size:1.2rem;color:#e9c285;letter-spacing:.08em;margin:6px 0 24px}
+.sports-week-invitation{font-size:1rem;line-height:1.7;margin-bottom:20px;color:#e5edf3;max-width:290px}
+.sports-week-archive-label{font-size:.8rem;color:#b8c9d7;margin:0;padding-top:17px;border-top:1px solid #ffffff26}
+.sports-week-gallery{min-width:0;display:flex;flex-direction:column;background:#0b1e2d}
+.sports-week-photos{position:relative;min-height:405px;flex:1;overflow:hidden}
+.sports-week-slide{margin:0;position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#0b1e2d}
+.sports-week-slide img{width:100%;height:100%;object-fit:contain;display:block}
+.sports-week-slide figcaption{position:absolute;inset:auto 0 0;background:linear-gradient(transparent,#081b2fef);color:#fff;font-size:1rem;line-height:1.6;padding:48px 25px 18px;margin:0;pointer-events:none;text-shadow:0 1px 3px #000}
+.sports-week-photo-label{position:absolute;top:17px;left:20px;padding:5px 11px;background:#10283deb;border:1px solid #ffffff55;color:#fff;font-size:.75rem;letter-spacing:.025em;pointer-events:none}
+.sports-week-controls{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:13px 18px;background:#fff;color:#233b50;border:1px solid #dce2e7;border-top:0}
+.sports-week-dots{display:flex;align-items:center;gap:1px}
+.sports-week-dots button{position:relative;display:block;width:25px;height:32px;background:transparent;padding:0;border:0}
+.sports-week-dots button:after{content:'';display:block;margin:auto;width:7px;height:7px;border-radius:50%;background:#9aa9b7}
+.sports-week-dots button[aria-current=true]:after{background:#906226;width:10px;height:10px}
+.sports-week-counter{font-size:.8rem;white-space:nowrap;color:#5d6f7d;font-variant-numeric:tabular-nums}
+.sports-week-buttons{display:flex;gap:6px}
+.sports-week-buttons button{border:1px solid #c6d0d9;border-radius:2px;padding:6px 10px;min-height:36px;font-size:.85rem;line-height:1.4;background:#fff;color:#18354d}
+.sports-week-buttons button:hover{background:#edf2f6}
+.sports-week button:focus-visible{outline:3px solid #9a692c;outline-offset:2px}
+@media(min-width:1500px){.sports-week-photos{min-height:465px}}
+@media(max-width:1050px){.sports-week{grid-template-columns:310px minmax(0,1fr)}.sports-week-copy{padding:27px 24px}.sports-week h1{font-size:2.8rem}.sports-week-dates time{font-size:3.6rem}.sports-week-photos{min-height:405px}.sports-week-controls{flex-wrap:wrap;gap:7px;padding:10px 12px}.sports-week-buttons{margin-left:auto}}
+@media(max-width:760px){.sports-week{grid-template-columns:1fr;margin-top:18px;margin-bottom:17px;scroll-margin-top:65px}.sports-week-copy{padding:25px 24px}.sports-week-kicker{max-width:none;margin-bottom:13px;font-size:.8rem}.sports-week h1{font-size:2.4rem;margin-bottom:19px}.sports-week h1 span{display:inline}.sports-week-dates{gap:12px}.sports-week-dates time{font-size:4rem}.sports-week-month{font-size:1.12rem;margin-bottom:15px}.sports-week-invitation{max-width:none;margin-bottom:13px;font-size:.95rem}.sports-week-archive-label{padding-top:12px;font-size:.8rem}.sports-week-photos{min-height:0;aspect-ratio:3/2;flex:auto}.sports-week-slide figcaption{font-size:.87rem;padding:37px 17px 12px}.sports-week-photo-label{top:12px;left:12px;font-size:.7rem;padding:4px 8px}.sports-week-controls{gap:5px;padding:9px 10px}.sports-week-dots button{width:22px}.sports-week-buttons button{padding:6px 8px;font-size:.8rem;min-height:36px}.sports-week-counter{font-size:.75rem}}
+@media(max-width:400px){.sports-week h1{font-size:2.1rem}.sports-week-controls{display:grid;grid-template-columns:1fr auto}.sports-week-buttons{grid-column:1/-1;justify-content:stretch;margin:2px 0 0;display:flex}.sports-week-buttons button{flex:1;min-height:38px}.sports-week-counter{padding-right:5px}}
