@@ -26,7 +26,7 @@ export function mountSportsWeek(root){
     counter.textContent=`${index+1} / ${slides.length}`;
     pauseButton.textContent=paused?'Play':'Pause';pauseButton.setAttribute('aria-label',paused?'Play sports week slideshow':'Pause sports week slideshow');
   }
-  const click=event=>{const button=event.target.closest('button');if(!button||!root.contains(button))return;if(button.dataset.sportsDot!==undefined)draw(Number(button.dataset.sportsDot));else if(button.dataset.sportsAction==='next')draw(index+1);else if(button.dataset.sportsAction==='previous')draw(index-1);else if(button.dataset.sportsAction==='pause'){paused=!paused;draw(index);}};
+  const click=event=>{const button=event.target.closest('button');if(!button||!root.contains(button))return;if(button.dataset.sportsDot!==undefined)draw(Number(button.dataset.sportsDot));else if(button.dataset.sportsAction==='next')draw(index+1);else if(button.dataset.sportsAction==='previous')draw(index-1);else if(button.dataset.sportsAction==='pause'){paused=!paused;if(!paused){hovered=false;focused=false;}draw(index);}};
   const enter=()=>hovered=true,leave=()=>hovered=false,focus=()=>focused=true,blur=event=>focused=root.contains(event.relatedTarget);
   const motionChange=()=>{if(motion.matches){paused=true;draw(index);}};
   root.addEventListener('click',click);root.addEventListener('pointerenter',enter);root.addEventListener('pointerleave',leave);root.addEventListener('focusin',focus);root.addEventListener('focusout',blur);motion.addEventListener('change',motionChange);
