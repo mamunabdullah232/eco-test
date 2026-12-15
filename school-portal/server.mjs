@@ -30,7 +30,10 @@ export async function createPortal(options = {}) {
     CREATE TABLE IF NOT EXISTS uploads (id TEXT PRIMARY KEY, mime TEXT NOT NULL, name TEXT NOT NULL, created TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, action TEXT NOT NULL, record_id TEXT NOT NULL, at TEXT NOT NULL);`);
   const credential = hashToken(passwordHash);
-  db.prepare('DELETE FROM sessions WHERE expires < ? OR credential != ?').run(Date.now(), credential);
+  const facultyPassword=options.facultyPassword??process.env.FACULTY_PASSWORD;
+  const facultyConfigured=typeof facultyPassword==='string'&&facultyPassword.length>0&&facultyPassword.length<=512;
+  const facultyCredential='faculty:'+(facultyConfigured?hashToken(facultyPassword):'unconfigured');
+  db.prepare('DELETE FROM sessions WHERE expires < ? OR credential NOT IN (?,?)').run(Date.now(), credential, facultyCredential);
   const decode = row => row && ({ ...JSON.parse(row.payload), id: row.id, status: row.status, position: row.position, updated: row.updated });
   const records = (kind, all = false) => { const rows = db.prepare(`SELECT * FROM records WHERE kind = ? ${all ? '' : "AND status = 'published'"} ORDER BY position, created DESC`).all(kind).map(decode); return kind === 'faculty' ? orderFaculty(rows) : rows; };
   const settings = () => ({ ...defaults, ...JSON.parse(db.prepare('SELECT payload FROM settings WHERE id = 1').get()?.payload || '{}') });
@@ -38,10 +41,14 @@ export async function createPortal(options = {}) {
     const token = (req.headers.cookie || '').match(/(?:^|;\s*)jhss_session=([a-f0-9]{64})(?:;|$)/)?.[1];
     return token && db.prepare('SELECT * FROM sessions WHERE token = ? AND expires > ? AND credential = ?').get(hashToken(token), Date.now(), credential);
   };
+  const facultySession = req => {
+    const token=(req.headers.cookie||'').match(/(?:^|;\s*)jhss_faculty_session=([a-f0-9]{64})(?:;|$)/)?.[1];
+    return token&&db.prepare('SELECT * FROM sessions WHERE token=? AND expires>? AND credential=?').get(hashToken(token),Date.now(),facultyCredential);
+  };
   function audit(action, id) { db.prepare('INSERT INTO audit(action, record_id, at) VALUES (?, ?, ?)').run(action, id, new Date().toISOString()); }
-  function rateLimit(req, res) {
+  function rateLimit(req, res, scope='login') {
     const forwarded = process.env.TRUST_PROXY === '1' ? String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() : '';
-    const key = hashToken(forwarded || req.socket.remoteAddress || 'unknown');
+    const key = scope+':'+hashToken(forwarded || req.socket.remoteAddress || 'unknown');
     const now = Date.now();
     db.prepare('DELETE FROM attempts WHERE reset < ?').run(now);
     const current = db.prepare('SELECT * FROM attempts WHERE key = ?').get(key);
@@ -78,7 +85,24 @@ export async function createPortal(options = {}) {
         if (!origin || new URL(origin).host !== req.headers.host || req.headers['sec-fetch-site'] === 'cross-site') throw fail(403, 'Open the admin page on this website and try again.');
       }
       if (path === '/api/site' && req.method === 'GET') {
-        return send(res, { settings: settings(), notices: records('notices'), faculty: records('faculty'), slides: records('slides') });
+        const unlocked=!!(session(req)||facultySession(req));
+        return send(res, { settings: settings(), notices: records('notices'), faculty: unlocked?records('faculty'):[], slides: records('slides'), facultyLocked:!unlocked, facultyConfigured });
+      }
+      if(path==='/api/faculty-unlock'&&req.method==='POST'){
+        if(!facultyConfigured)throw fail(503,'Faculty access is being configured. Please try again shortly.');
+        const key=rateLimit(req,res,'faculty-login'),input=await json(req);
+        if(typeof input.password!=='string'||!input.password.length||input.password.length>512||!timingSafeEqual(Buffer.from(hashToken(input.password),'hex'),Buffer.from(hashToken(facultyPassword),'hex')))throw fail(401,'The faculty password is incorrect. Please try again.');
+        const token=randomBytes(32).toString('hex');
+        db.prepare('DELETE FROM attempts WHERE key=?').run(key);
+        db.prepare('DELETE FROM sessions WHERE expires<?').run(Date.now());
+        db.prepare('INSERT INTO sessions(token,csrf,expires,credential) VALUES (?,?,?,?)').run(hashToken(token),'',Date.now()+3600000,facultyCredential);
+        res.setHeader('Set-Cookie',`jhss_faculty_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=3600${production?'; Secure':''}`);
+        return send(res,{ok:true,faculty:records('faculty')});
+      }
+      if(path==='/api/faculty-lock'&&req.method==='POST'){
+        const current=facultySession(req);if(current)db.prepare('DELETE FROM sessions WHERE token=?').run(current.token);
+        res.setHeader('Set-Cookie',`jhss_faculty_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${production?'; Secure':''}`);
+        return send(res,{ok:true});
       }
       if (path === '/api/auth' && req.method === 'GET') return send(res, {kind:'password',needsSetup:false});
       if (path === '/api/login' && req.method === 'POST') {
@@ -167,8 +191,9 @@ export async function createPortal(options = {}) {
       const mediaMatch = path.match(/^\/media\/([a-f0-9]{32})$/);
       if (mediaMatch) {
         const id = mediaMatch[1]; const upload = db.prepare('SELECT * FROM uploads WHERE id = ?').get(id);
-        const publicReference = db.prepare("SELECT 1 FROM records WHERE status='published' AND (json_extract(payload,'$.photo')=? OR json_extract(payload,'$.attachment')=?) LIMIT 1").get(path, path);
-        if (!upload || (!publicReference && settings().principalPhoto !== path && !session(req))) throw fail(404, 'File not found.');
+        const publicReference = db.prepare("SELECT 1 FROM records WHERE kind!='faculty' AND status='published' AND (json_extract(payload,'$.photo')=? OR json_extract(payload,'$.attachment')=?) LIMIT 1").get(path, path);
+        const facultyPhoto=db.prepare("SELECT 1 FROM records WHERE kind='faculty' AND status='published' AND json_extract(payload,'$.photo')=? LIMIT 1").get(path);
+        if (!upload || (!publicReference && settings().principalPhoto !== path && !session(req) && !(facultyPhoto&&facultySession(req)))) throw fail(404, 'File not found.');
         const data = await readFile(resolve(uploadDir, id));
         res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
         res.writeHead(200, { 'Content-Type': upload.mime, 'Content-Length': data.length, 'Cache-Control': 'private, no-store', 'Content-Disposition': `${upload.mime === 'application/pdf' ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(upload.name)}` });

@@ -5,7 +5,7 @@ const output = new URL('dist/', root);
 await mkdir(output, { recursive: true });
 await cp(new URL('public/',root), output, { recursive: true });
 const shared = (await readFile(new URL('common.mjs',root),'utf8')).replace(/^export /gm,'');
-const worker = (await readFile(new URL('cloudflare/worker.mjs',root),'utf8')).replace(/^import .*from '\.\.\/common\.mjs';\r?\n/m,'');
+const worker = (await readFile(new URL('cloudflare/worker.mjs',root),'utf8')).replace(/^import .*from '\.\.\/(?:common|faculty-access)\.mjs';\r?\n/gm,'');
 await writeFile(new URL('_worker.js',output), shared+'\n'+worker);
 await writeFile(new URL('_routes.json',output), JSON.stringify({version:1,include:['/api/*','/media/*','/admin','/admin/'],exclude:[]},null,2)+'\n');
 await writeFile(new URL('_headers',output), `/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: same-origin\n  X-Frame-Options: DENY\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'\n/admin*\n  X-Robots-Tag: noindex, nofollow\n`);

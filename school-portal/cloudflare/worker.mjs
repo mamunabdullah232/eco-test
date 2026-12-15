@@ -49,10 +49,17 @@ export default {
       const settings=async()=>({...defaults,...JSON.parse((await first('SELECT payload FROM settings WHERE id=1'))?.payload||'{}')});
       const auth=()=>first('SELECT username,salt,verifier,version FROM admin_auth WHERE id=1');
       const currentAuth=await auth();
+      const facultyPassword=env.FACULTY_PASSWORD;
+      const facultyConfigured=typeof facultyPassword==='string'&&facultyPassword.length>0&&facultyPassword.length<=512;
+      const facultyCredential='faculty:'+(facultyConfigured?await digest(facultyPassword):'unconfigured');
       const session=async()=>{
         const token=request.headers.get('Cookie')?.match(/(?:^|;\s*)jhss_session=([a-f0-9]{64})(?:;|$)/)?.[1];
         if(!token||!currentAuth)return null;
         return first('SELECT * FROM sessions WHERE token=? AND expires>? AND credential=?',await digest(token),Date.now(),currentAuth.version);
+      };
+      const facultySession=async()=>{
+        const token=request.headers.get('Cookie')?.match(/(?:^|;\s*)jhss_faculty_session=([a-f0-9]{64})(?:;|$)/)?.[1];
+        return token&&first('SELECT * FROM sessions WHERE token=? AND expires>? AND credential=?',await digest(token),Date.now(),facultyCredential);
       };
       const checkMedia=async(value,imageOnly)=>{
         const upload=await first('SELECT mime FROM uploads WHERE id=?',value.slice(7));
@@ -77,7 +84,24 @@ export default {
         return jsonResponse({ok:true},201);
       }
       if(path==='/api/site'&&method==='GET'){
-        const [school,notices,faculty,slides]=await Promise.all([settings(),list('notices'),list('faculty'),list('slides')]);return jsonResponse({settings:school,notices,faculty,slides});
+        const unlocked=!!(await session()||await facultySession());
+        const [school,notices,faculty,slides]=await Promise.all([settings(),list('notices'),unlocked?list('faculty'):[],list('slides')]);return jsonResponse({settings:school,notices,faculty,slides,facultyLocked:!unlocked,facultyConfigured});
+      }
+      if(path==='/api/faculty-unlock'&&method==='POST'){
+        if(!facultyConfigured)throw fail(503,'Faculty access is being configured. Please try again shortly.');
+        const key=await throttle('faculty-login');const input=await readJSON(request);
+        if(typeof input.password!=='string'||!input.password.length||input.password.length>512||!equal(await digest(input.password),await digest(facultyPassword)))throw fail(401,'The faculty password is incorrect. Please try again.');
+        const token=randomHex(32);
+        await db.batch([
+          db.prepare('DELETE FROM attempts WHERE key=? OR reset<?').bind(key,Date.now()),
+          db.prepare('DELETE FROM sessions WHERE expires<?').bind(Date.now()),
+          db.prepare('INSERT INTO sessions(token,csrf,expires,credential) VALUES (?,?,?,?)').bind(await digest(token),'',Date.now()+3600000,facultyCredential)
+        ]);
+        return jsonResponse({ok:true,faculty:await list('faculty')},200,{'Set-Cookie':`jhss_faculty_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=3600; Secure`});
+      }
+      if(path==='/api/faculty-lock'&&method==='POST'){
+        const current=await facultySession();if(current)await run('DELETE FROM sessions WHERE token=?',current.token);
+        return jsonResponse({ok:true},200,{'Set-Cookie':'jhss_faculty_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure'});
       }
       if(path==='/api/login'&&method==='POST'){
         const attemptKey=await throttle('login');const input=await readJSON(request);
@@ -88,7 +112,7 @@ export default {
         const token=randomHex(32),csrf=randomHex(24);
         await db.batch([
           db.prepare('DELETE FROM attempts WHERE key=? OR reset<?').bind(attemptKey,Date.now()),
-          db.prepare('DELETE FROM sessions WHERE expires<? OR credential!=?').bind(Date.now(),currentAuth.version),
+          db.prepare('DELETE FROM sessions WHERE expires<? OR credential NOT IN (?,?)').bind(Date.now(),currentAuth.version,facultyCredential),
           db.prepare('INSERT INTO sessions(token,csrf,expires,credential) VALUES (?,?,?,?)').bind(await digest(token),csrf,Date.now()+8*3600000,currentAuth.version)
         ]);
         return jsonResponse({ok:true,csrf},200,{'Set-Cookie':`jhss_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800; Secure`});
@@ -143,8 +167,9 @@ export default {
       if(mediaMatch&&['GET','HEAD'].includes(method)){
         if(!env.FILES)throw fail(503,'File storage has not been connected yet.');
         const upload=await first('SELECT * FROM uploads WHERE id=?',mediaMatch[1]);if(!upload)throw fail(404,'File not found.');
-        const published=await first("SELECT 1 FROM records WHERE status='published' AND (json_extract(payload,'$.photo')=? OR json_extract(payload,'$.attachment')=?) LIMIT 1",path,path);
-        if(!published&&(await settings()).principalPhoto!==path&&!await session())throw fail(404,'File not found.');
+        const published=await first("SELECT 1 FROM records WHERE kind!='faculty' AND status='published' AND (json_extract(payload,'$.photo')=? OR json_extract(payload,'$.attachment')=?) LIMIT 1",path,path);
+        const facultyPhoto=await first("SELECT 1 FROM records WHERE kind='faculty' AND status='published' AND json_extract(payload,'$.photo')=? LIMIT 1",path);
+        if(!published&&(await settings()).principalPhoto!==path&&!await session()&&!(facultyPhoto&&await facultySession()))throw fail(404,'File not found.');
         const bytes=await env.FILES.get(mediaMatch[1],'arrayBuffer');
         if(!bytes)throw fail(503,'This upload is still becoming available. Please try again shortly.');
         return new Response(method==='HEAD'?null:bytes,{headers:{...security,'Content-Security-Policy':"default-src 'none'; sandbox",'Content-Type':upload.mime,'Cache-Control':'private, no-store','Content-Disposition':`${upload.mime==='application/pdf'?'attachment':'inline'}; filename*=UTF-8''${encodeURIComponent(upload.name)}`}});

@@ -86,3 +86,9 @@ Faculty profiles sort by the date of joining this school, earliest first, with n
 The faculty admin page includes a JSON import preview. It matches existing profiles by normalized name, preserves existing photographs, accepts optional portraits named after each person, and publishes through the same authenticated and validated APIs as manual editing. Duplicate names, invalid dates and unrelated fields are rejected or excluded. Import source data is kept out of the source repository. The public school profile uses classes, medium, UDISE and management information verified from the school’s Shiksha Setu profile; editors can update these in School information.
 
 This is a manual import, not an ongoing government-portal connection. Never import student records, private contact details, birthdays, financial information or authentication credentials.
+
+## Faculty viewing password
+
+The public faculty directory and its photographs require the shared viewing password. Public responses contain no faculty profiles until a visitor has a valid faculty session; signed-in administrators can preview profiles. Faculty viewing sessions last one hour and grant no editing access. Incorrect passwords are rate-limited.
+
+Configure FACULTY_PASSWORD as an encrypted secret in the production Cloudflare Pages project and redeploy. For the portable Node server, provide it through the hosting environment. No faculty password, verifier or replayable password derivative belongs in source control or browser assets. If the secret is missing, viewing access fails closed while the school website and admin remain usable.

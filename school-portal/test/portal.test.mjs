@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes, scryptSync } from 'node:crypto';
 import { createPortal } from '../server.mjs';
+import { createHash } from 'node:crypto';
 
 const password='  test password with spaces  ';
 const salt=randomBytes(16).toString('hex');
@@ -54,9 +55,32 @@ test('server-side brute-force throttling and production cookie protections',asyn
   for(let i=0;i<8;i++)assert.equal((await app.call('/api/login','POST',{username:'testadmin',password:'incorrect'})).status,401);
   const blocked=await app.call('/api/login','POST',{username:'testadmin',password});assert.equal(blocked.status,429);assert.ok(Number(blocked.headers.get('retry-after'))>0);
 });
+
+test('faculty viewing password protects public profiles and photographs without granting admin access',async t=>{
+  const viewingPassword='faculty test viewing password',verifier=createHash('sha256').update(viewingPassword).digest('hex');
+  const app=await start({facultyPassword:viewingPassword});t.after(async()=>{await app.close();await rm(app.dir,{recursive:true,force:true});});await app.login();
+  const image=new FormData();image.set('file',new File([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=','base64')],'faculty.png',{type:'image/png'}));
+  let response=await fetch(app.base+'/api/admin/uploads',{method:'POST',headers:{Origin:app.base,Cookie:app.cookie,'X-CSRF-Token':app.csrf},body:image});const photo=await response.json();assert.equal(response.status,201);
+  response=await app.call('/api/admin/faculty','POST',{name:'Protected Teacher',designation:'Teacher',subject:'English',qualifications:'',biography:'',photo:photo.url,joiningDate:'2022-05-23',status:'published'});assert.equal(response.status,201);
+  let publicData=await(await fetch(app.base+'/api/site')).json();assert.equal(publicData.facultyLocked,true);assert.deepEqual(publicData.faculty,[]);assert.equal(publicData.facultyConfigured,true);assert.equal('facultySalt' in publicData,false);assert.equal(JSON.stringify(publicData).includes(verifier),false);
+  assert.equal((await fetch(app.base+photo.url)).status,404);
+  assert.equal((await app.call('/api/faculty-unlock','POST',{password:verifier},{Cookie:''})).status,401,'stored verifier cannot unlock the directory');
+  assert.equal((await app.call('/api/faculty-unlock','POST',{password:viewingPassword},{Cookie:'',Origin:'https://unrelated.example'})).status,403);
+  response=await app.call('/api/faculty-unlock','POST',{password:viewingPassword},{Cookie:''});assert.equal(response.status,200);assert.match(response.headers.get('set-cookie'),/HttpOnly; SameSite=Strict; Max-Age=3600/);let viewerCookie=response.headers.get('set-cookie').split(';')[0];
+  assert.equal((await response.json()).faculty[0].name,'Protected Teacher');publicData=await(await app.call('/api/site','GET',undefined,{Cookie:viewerCookie})).json();assert.equal(publicData.facultyLocked,false);assert.equal(publicData.faculty.length,1);
+  assert.equal((await fetch(app.base+photo.url,{headers:{Cookie:viewerCookie}})).status,200);
+  assert.equal((await app.call('/api/admin/faculty','GET',undefined,{Cookie:viewerCookie})).status,401,'viewing access must not grant editing access');
+  assert.equal((await(await app.call('/api/site','GET',undefined,{Cookie:'jhss_faculty_session='+'0'.repeat(64)})).json()).facultyLocked,true);
+  assert.equal((await app.call('/api/faculty-lock','POST',{}, {Cookie:viewerCookie})).status,200);assert.equal((await(await app.call('/api/site','GET',undefined,{Cookie:viewerCookie})).json()).facultyLocked,true);assert.equal((await fetch(app.base+photo.url,{headers:{Cookie:viewerCookie}})).status,404);
+  for(let i=0;i<8;i++)assert.equal((await app.call('/api/faculty-unlock','POST',{password:'incorrect password'},{Cookie:''})).status,401);
+  assert.equal((await app.call('/api/faculty-unlock','POST',{password:viewingPassword},{Cookie:''})).status,429);
+  assert.equal((await app.call('/api/admin/faculty')).status,200,'faculty throttling must not affect the admin session');
+});
 test('no default password; static paths and admin indexing are restricted',async t=>{
   await assert.rejects(()=>createPortal({username:'testadmin',passwordHash:''}),/not configured/);
-  const app=await start();t.after(async()=>{await app.close();await rm(app.dir,{recursive:true,force:true});});
+  const app=await start({facultyPassword:''});t.after(async()=>{await app.close();await rm(app.dir,{recursive:true,force:true});});
+  const publicSite=await(await app.call('/api/site')).json();assert.equal(publicSite.facultyLocked,true);assert.equal(publicSite.facultyConfigured,false);
+  assert.equal((await app.call('/api/faculty-unlock','POST',{password:'anything'})).status,503,'missing faculty configuration must fail closed');
   assert.equal((await app.call('/')).status,200);const response=await app.call('/admin');assert.equal(response.status,200);assert.equal(response.headers.get('x-robots-tag'),'noindex, nofollow');
   assert.equal((await app.call('/server.mjs')).status,404);assert.equal((await app.call('/.env')).status,404);assert.equal((await app.call('/assets/%2e%2e/%2e%2e/server.mjs')).status,404);
   assert.ok(response.headers.get('content-security-policy').includes("script-src 'self'"));
