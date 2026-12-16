@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {record,eventCatalog} from '../common.mjs';
-import {sportsWeekMarkup,winnersMarkup,scheduleURL} from '../public/assets/sports-week.js';
+import {sportsWeekMarkup,winnersMarkup,scheduleURL,overviewMarkup} from '../public/assets/sports-week.js';
 import {winnerSocialMarkup} from '../public/assets/winner-social.js';
 import {readFile} from 'node:fs/promises';
 test('Sports Week overview has no timer and results are grouped by event and award',()=>{
@@ -16,4 +16,7 @@ test('winner reactions have accessible counts and removed promotional content st
  const markup=winnerSocialMarkup({id:crypto.randomUUID(),likes:12,commentCount:3,liked:true});assert.match(markup,/aria-pressed="true"/);assert.match(markup,/View 3 comments/);assert.match(markup,/>12</);assert.match(markup,/❤️/);
  const sports=await readFile(new URL('../public/assets/sports-week.js',import.meta.url),'utf8'),site=await readFile(new URL('../public/assets/site.js',import.meta.url),'utf8'),html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
  assert.doesNotMatch(sports,/Three days\. One school spirit|Play\. Cheer\. Celebrate/);assert.doesNotMatch(site,/Learning at Jaluguti|academic-section/);assert.match(html,/This website is developed by Dr\. Abdullah Al Mamun and dedicated to the all students of PM Shri Jaluguti Higher Secondary School/);
+ assert.doesNotMatch(site,/Welcome to our school|school-introduction/);assert.match(sportsWeekMarkup(),/Selfie Wall/);assert.match(sportsWeekMarkup(),/NEW/);
+ const slide=overviewMarkup([{photo:'/media/'+'a'.repeat(32),alt:'Test <script>',title:'Overview',caption:'Caption'}]);assert.doesNotMatch(slide,/Previous sports weeks|previous year/);assert.match(slide,/Test &lt;script&gt;/);
+ const wall=winnerSocialMarkup({id:crypto.randomUUID(),thumbs:2,likes:3,commentCount:4},{kind:'selfie',thumbs:true});assert.match(wall,/data-winner-thumb/);assert.match(wall,/data-social-kind="selfie"/);assert.match(wall,/>2</);assert.match(wall,/>3</);
 });

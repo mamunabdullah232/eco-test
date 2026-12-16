@@ -1,4 +1,5 @@
 import { sportsEvents } from './public/assets/sports-events.js';
+import { overviewDefaults } from './public/assets/sports-overview-defaults.js';
 export const eventCatalog = custom => [...sportsEvents,...custom.map(event=>({...event,id:event.id}))];
 export const defaults = {
   schoolName: 'PM SHRI Jaluguti Higher Secondary School',
@@ -7,7 +8,7 @@ export const defaults = {
   address: '', email: '', officeHours: '', academics: '',
   classes: 'VI–XII', medium: 'Assamese', udise: '18090301202', management: 'Department of Education'
 };
-export const kinds = ['notices', 'faculty', 'slides', 'winners', 'sportsEvents', 'winnerComments'];
+export const kinds = ['notices', 'faculty', 'slides', 'winners', 'sportsEvents', 'winnerComments', 'sportsOverview', 'selfiePosts', 'selfieComments'];
 export const fail = (status, message) => Object.assign(new Error(message), { status });
 export const orderFaculty = items => [...items].sort((a,b) => (a.joiningDate || '9999-12-31').localeCompare(b.joiningDate || '9999-12-31') || a.name.localeCompare(b.name, 'en', {sensitivity:'base'}) || a.id.localeCompare(b.id));
 export const text = (value, max, required = false) => {
@@ -37,6 +38,10 @@ export function record(kind, body) {
   } else if (kind === 'sportsEvents') {
     if(![1,2,3].includes(body.day))throw fail(400,'Choose an event day.');
     payload={title:text(body.title,120,true),participants:text(body.participants||'',100),day:body.day,time:text(body.time||'',30)};
+  } else if(kind==='sportsOverview'){
+    const photo=overviewDefaults.some(item=>item.photo===body.photo)?body.photo:media(body.photo);
+    if(!photo)throw fail(400,'Choose an overview photograph.');
+    payload={title:text(body.title,120,true),caption:text(body.caption||'',300),alt:text(body.alt,300,true),photo};
   } else {
     payload = { title: text(body.title, 120, true), caption: text(body.caption, 300), alt: text(body.alt, 300, true), photo: media(body.photo) };
     if (!payload.photo) throw fail(400, 'Upload a photograph for this slide.');

@@ -1,0 +1,4 @@
+export async function preparePublicPhoto(file){
+ if(file.size>25*1024*1024)throw Error('Choose a photo smaller than 25 MB.');const image=await createImageBitmap(file).catch(()=>{throw Error('Choose a JPEG, PNG or WebP photo that your browser can open.');});
+ try{const scale=Math.min(1,1600/Math.max(image.width,image.height)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));const context=canvas.getContext('2d');context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(image,0,0,canvas.width,canvas.height);const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.85));if(!blob)throw Error('The photo could not be prepared. Try another photograph.');return new File([blob],'selfie-photo.jpg',{type:'image/jpeg'});}finally{image.close();}
+}

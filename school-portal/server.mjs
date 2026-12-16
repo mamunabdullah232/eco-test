@@ -1,5 +1,6 @@
 import { defaults, kinds, fail, text, record, orderFaculty, eventCatalog } from './common.mjs';
 import { createWinnerSocial } from './winner-social-store.mjs';
+import {seedSportsOverview,parseSelfiePhoto,createSelfieStore} from './sports-media-store.mjs';
 import http from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
@@ -31,6 +32,7 @@ export async function createPortal(options = {}) {
     CREATE TABLE IF NOT EXISTS uploads (id TEXT PRIMARY KEY, mime TEXT NOT NULL, name TEXT NOT NULL, created TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, action TEXT NOT NULL, record_id TEXT NOT NULL, at TEXT NOT NULL);`);
   const credential = hashToken(passwordHash);
+  if(!db.prepare('PRAGMA table_info(uploads)').all().some(column=>column.name==='size'))db.exec('ALTER TABLE uploads ADD COLUMN size INTEGER NOT NULL DEFAULT 0');
   const facultyPassword=options.facultyPassword??process.env.FACULTY_PASSWORD;
   const facultyConfigured=typeof facultyPassword==='string'&&facultyPassword.length>0&&facultyPassword.length<=512;
   const facultyCredential='faculty:'+(facultyConfigured?hashToken(facultyPassword):'unconfigured');
@@ -80,6 +82,10 @@ export async function createPortal(options = {}) {
       const url = new URL(req.url, 'http://portal.local');
       const path = url.pathname;
       const social=createWinnerSocial({first:(sql,...args)=>db.prepare(sql).get(...args),all:(sql,...args)=>db.prepare(sql).all(...args),run:(sql,...args)=>db.prepare(sql).run(...args)});
+      const adapter={first:(sql,...args)=>db.prepare(sql).get(...args),all:(sql,...args)=>db.prepare(sql).all(...args),run:(sql,...args)=>db.prepare(sql).run(...args)};
+      const wallSocial=createWinnerSocial(adapter,{parentKind:'selfiePosts',commentKind:'selfieComments',loveKind:'selfieLoves',thumbKind:'selfieLikes'});
+      const wall=createSelfieStore({...adapter,social:wallSocial,put:(id,bytes)=>writeFile(resolve(uploadDir,id),bytes,{flag:'wx'})});
+      const ensureOverview=()=>seedSportsOverview({first:adapter.first,batch:entries=>{db.exec('BEGIN');try{for(const entry of entries)adapter.run(entry.sql,...entry.args);db.exec('COMMIT');}catch(error){db.exec('ROLLBACK');throw error;}}});
       let visitorToken=(req.headers.cookie||'').match(/(?:^|;\s*)jhss_visitor=([a-f0-9]{32})(?:;|$)/)?.[1];
       const visitor=()=>{if(!visitorToken){visitorToken=randomBytes(16).toString('hex');res.setHeader('Set-Cookie',`jhss_visitor=${visitorToken}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${production?'; Secure':''}`);}return hashToken(visitorToken);};
       if (!['GET', 'HEAD', 'POST', 'PUT', 'DELETE'].includes(req.method)) throw fail(405, 'Method not allowed.');
@@ -92,7 +98,16 @@ export async function createPortal(options = {}) {
         const unlocked=!!(session(req)||facultySession(req));
         return send(res, { settings: settings(), notices: records('notices'), faculty: unlocked?records('faculty'):[], slides: records('slides'), facultyLocked:!unlocked, facultyConfigured });
       }
-      if(path==='/api/sports'&&req.method==='GET')return send(res,{events:eventCatalog(records('sportsEvents')),winners:await social.counts(records('winners'),visitor())});
+      if(path==='/api/sports'&&req.method==='GET'){await ensureOverview();return send(res,{events:eventCatalog(records('sportsEvents')),winners:await social.counts(records('winners'),visitor()),overview:records('sportsOverview')});}
+      if(path==='/api/selfie-wall'){
+        const visitorId=visitor();if(req.method==='GET')return send(res,await wall.list(visitorId,url.searchParams.get('cursor')||''));
+        if(req.method==='POST'){rateLimit(req,res,'selfie-upload-network',20);rateLimit(req,res,'selfie-upload:'+visitorId,6);const bytes=await body(req,5*1024*1024+65536),input=await parseSelfiePhoto(new Request('http://portal.local/selfie',{method:'POST',headers:{'Content-Type':req.headers['content-type']||''},body:bytes})),saved=await wall.create(input);return send(res,{post:(await wallSocial.counts([saved.post],visitorId))[0]},201);}throw fail(405,'Method not allowed.');
+      }
+      const wallAction=path.match(/^\/api\/selfie-wall\/([a-f0-9-]{36})\/(like|love|comments)$/);
+      if(wallAction){const[,id,action]=wallAction;
+        if(action==='comments'&&req.method==='GET')return send(res,await wallSocial.comments(id,url.searchParams.get('cursor')||''));
+        if(req.method==='POST'){const visitorId=visitor();rateLimit(req,res,action==='comments'?'selfie-comment-network':'selfie-reaction',action==='comments'?60:120);if(action==='comments')rateLimit(req,res,'selfie-comment:'+visitorId,8);const input=await json(req);if(action!=='comments')return send(res,await wallSocial.like(id,visitorId,input.liked,action));await wallSocial.addComment(id,input);return send(res,{...await wallSocial.comments(id),...(await wallSocial.counts([{id}],visitorId))[0]},201);}throw fail(405,'Method not allowed.');
+      }
       const socialRoute=path.match(/^\/api\/sports\/([a-f0-9-]{36})\/(love|comments)$/);
       if(socialRoute){const [,id,action]=socialRoute;
         if(action==='comments'&&req.method==='GET')return send(res,await social.comments(id,url.searchParams.get('cursor')||''));
@@ -137,10 +152,18 @@ export async function createPortal(options = {}) {
         if (!current) throw fail(401, 'Please sign in to continue.');
         if (!['GET', 'HEAD'].includes(req.method) && req.headers['x-csrf-token'] !== current.csrf) throw fail(403, 'Please refresh this page and try again.');
         if (path === '/api/admin/session' && req.method === 'GET') return send(res, { username: adminUsername, csrf: current.csrf });
+        if(path==='/api/admin/selfie-wall'&&req.method==='GET')return send(res,await wall.list('',url.searchParams.get('cursor')||'',true));
+        const wallDelete=path.match(/^\/api\/admin\/selfie-wall\/([a-f0-9-]{36})$/);
+        if(wallDelete&&req.method==='DELETE'){const input=await json(req),result=await wall.remove(wallDelete[1],input.updated);audit('selfie.delete',wallDelete[1]);return send(res,result);}
+        const wallComments=path.match(/^\/api\/admin\/selfie-wall\/([a-f0-9-]{36})\/comments$/);
+        if(wallComments&&req.method==='GET')return send(res,await wallSocial.comments(wallComments[1],url.searchParams.get('cursor')||'',true));
+        const wallComment=path.match(/^\/api\/admin\/selfie-comments\/([a-f0-9-]{36})$/);
+        if(wallComment&&['PUT','DELETE'].includes(req.method)){const result=req.method==='DELETE'?await wallSocial.removeComment(wallComment[1]):await wallSocial.moderate(wallComment[1],(await json(req)).status);audit('selfie-comment.'+req.method.toLowerCase(),wallComment[1]);return send(res,result);}
         const commentList=path.match(/^\/api\/admin\/winners\/([a-f0-9-]{36})\/comments$/);
         if(commentList&&req.method==='GET')return send(res,await social.comments(commentList[1],url.searchParams.get('cursor')||'',true));
         const commentModeration=path.match(/^\/api\/admin\/winner-comments\/([a-f0-9-]{36})$/);
         if(commentModeration&&req.method==='PUT'){const input=await json(req),result=await social.moderate(commentModeration[1],input.status);audit('comment.'+input.status,commentModeration[1]);return send(res,result);}
+        if(commentModeration&&req.method==='DELETE'){const result=await social.removeComment(commentModeration[1]);audit('comment.delete',commentModeration[1]);return send(res,result);}
         if (path === '/api/admin/logout' && req.method === 'POST') {
           db.prepare('DELETE FROM sessions WHERE token = ?').run(current.token);
           res.setHeader('Set-Cookie', `jhss_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${production ? '; Secure' : ''}`);
@@ -174,12 +197,13 @@ export async function createPortal(options = {}) {
           if (!mime || file.type !== mime) throw fail(400, 'Upload a genuine PDF, JPEG, PNG or WebP file.');
           const id = randomBytes(16).toString('hex'); const name = String(file.name).replace(/[\x00-\x1f\x7f"\\/]/g, '').slice(0, 180) || 'document';
           await writeFile(resolve(uploadDir, id), data, { flag: 'wx' });
-          db.prepare('INSERT INTO uploads(id,mime,name,created) VALUES (?,?,?,?)').run(id, mime, name, new Date().toISOString());
+          db.prepare('INSERT INTO uploads(id,mime,name,size,created) VALUES (?,?,?,?,?)').run(id, mime, name,data.length, new Date().toISOString());
           return send(res, { url: `/media/${id}`, name, mime }, 201);
         }
-        const match = path.match(/^\/api\/admin\/(notices|faculty|slides|winners|sportsEvents)(?:\/([a-f0-9-]{36}))?$/);
+        const match = path.match(/^\/api\/admin\/(notices|faculty|slides|winners|sportsEvents|sportsOverview)(?:\/([a-f0-9-]{36}))?$/);
         if (match) {
           const [, kind, id] = match;
+          if(kind==='sportsOverview')await ensureOverview();
           if (req.method === 'GET' && !id) return send(res, { items: records(kind, true) });
           const existing = id && db.prepare('SELECT * FROM records WHERE id = ? AND kind = ?').get(id, kind);
           if (id && !existing) throw fail(404, 'This item no longer exists.');
@@ -193,7 +217,7 @@ export async function createPortal(options = {}) {
               value.payload.photos.forEach(photo=>checkMedia(photo,true));
               Object.assign(value.payload,{eventTitle:event.title,participants:event.participants,day:event.day});
             }
-            for (const key of ['photo', 'attachment']) if (value.payload[key]) checkMedia(value.payload[key], key === 'photo');
+            for (const key of ['photo', 'attachment']) if (value.payload[key]&&!(kind==='sportsOverview'&&value.payload[key].startsWith('/assets/sports-week/'))) checkMedia(value.payload[key], key === 'photo');
             const recordId = id || crypto.randomUUID(); const now = new Date(Math.max(Date.now(), existing ? Date.parse(existing.updated) + 1 : 0)).toISOString();
             db.prepare('INSERT INTO records(id,kind,payload,status,position,created,updated) VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,status=excluded.status,position=excluded.position,updated=excluded.updated').run(recordId, kind, JSON.stringify(value.payload), value.status, value.position, existing?.created || now, now);
             audit(`${kind}.${id ? 'update' : 'create'}`, recordId);

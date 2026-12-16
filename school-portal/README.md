@@ -114,3 +114,13 @@ Clicking a comment count opens the discussion. Visitors enter their name (up to 
 The existing admin login provides Manage comments on each winner upload, with Hide comment and Restore comment. Hidden comments do not appear publicly or contribute to the count. Discussions for hidden/deleted winner posts are unavailable to visitors. Content backups include named comments; anonymous reaction identifiers remain outside the export. The visitor social features do not grant access to school administration or the faculty directory.
 
 The homepage academic promotion and Sports Week promotional copy have been removed. The dedication below the navigation scrolls right to left in colourful type, includes a Pause/Play control, and displays without animation when reduced motion is requested.
+
+## Editable overview and Selfie Wall
+
+`/admin#overview` opens Overview photos. Add, replace, edit captions/alt text, change display order, publish/unpublish or delete photographs. The six existing overview images are copied into editable records once, with a persistent marker so deleted defaults do not return. The overview checks for changes every 15 seconds and loops every five seconds. Its public label is Overview.
+
+The fourth Sports Week tab is Selfie Wall with a pink, gently blinking NEW treatment. Reduced-motion preferences disable blinking. Visitors can choose a photo or use the native phone camera, enter an optional name and a required caption, and publish without an account. Public uploads accept genuine JPEG/PNG/WebP images up to 5 MB after browser resizing to at most 1600 pixels. Network and visitor upload limits and the existing 900 MB storage ceiling apply. Captions are limited to 500 characters. Photo retries reuse an ID and cannot restore an admin-deleted post.
+
+Selfie cards show independent thumbs-up and love counts plus the number of comments/replies. Named discussions support replies, including a Reply to context. Feeds and open discussions refresh every 15 seconds without clearing an unfinished caption or comment. Additional pages remain available through Load more. No student or visitor login is required.
+
+`/admin#selfie-wall` opens visitor-photo management. The existing login can delete visitor photos, hide/restore comments or permanently delete comments. Deleting a top-level comment removes the replies in its thread. Deleting a photo revokes its public image and discussion access; existing private uploaded file storage is retained as for other deleted portal uploads. No test photos or comments are seeded in production. Backups include overview records, selfie posts and comments. The home welcome/introduction block has been removed.
