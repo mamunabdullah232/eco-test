@@ -1,4 +1,5 @@
 import { defaults, kinds, fail, text, record, orderFaculty, eventCatalog } from './common.mjs';
+import { createWinnerSocial } from './winner-social-store.mjs';
 import http from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
@@ -46,13 +47,13 @@ export async function createPortal(options = {}) {
     return token&&db.prepare('SELECT * FROM sessions WHERE token=? AND expires>? AND credential=?').get(hashToken(token),Date.now(),facultyCredential);
   };
   function audit(action, id) { db.prepare('INSERT INTO audit(action, record_id, at) VALUES (?, ?, ?)').run(action, id, new Date().toISOString()); }
-  function rateLimit(req, res, scope='login') {
+  function rateLimit(req, res, scope='login',limit=8) {
     const forwarded = process.env.TRUST_PROXY === '1' ? String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() : '';
     const key = scope+':'+hashToken(forwarded || req.socket.remoteAddress || 'unknown');
     const now = Date.now();
     db.prepare('DELETE FROM attempts WHERE reset < ?').run(now);
     const current = db.prepare('SELECT * FROM attempts WHERE key = ?').get(key);
-    if (current?.count >= 8) { res.setHeader('Retry-After', String(Math.ceil((current.reset - now) / 1000))); throw fail(429, 'Too many sign-in attempts. Please try again in 15 minutes.'); }
+    if (current?.count >= limit) { res.setHeader('Retry-After', String(Math.ceil((current.reset - now) / 1000))); throw fail(429, 'Too many attempts. Please try again in 15 minutes.'); }
     db.prepare('INSERT INTO attempts(key,count,reset) VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1').run(key, now + 900000);
     return key;
   }
@@ -78,6 +79,9 @@ export async function createPortal(options = {}) {
     try {
       const url = new URL(req.url, 'http://portal.local');
       const path = url.pathname;
+      const social=createWinnerSocial({first:(sql,...args)=>db.prepare(sql).get(...args),all:(sql,...args)=>db.prepare(sql).all(...args),run:(sql,...args)=>db.prepare(sql).run(...args)});
+      let visitorToken=(req.headers.cookie||'').match(/(?:^|;\s*)jhss_visitor=([a-f0-9]{32})(?:;|$)/)?.[1];
+      const visitor=()=>{if(!visitorToken){visitorToken=randomBytes(16).toString('hex');res.setHeader('Set-Cookie',`jhss_visitor=${visitorToken}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${production?'; Secure':''}`);}return hashToken(visitorToken);};
       if (!['GET', 'HEAD', 'POST', 'PUT', 'DELETE'].includes(req.method)) throw fail(405, 'Method not allowed.');
       // Same-origin JSON and CSRF tokens protect every authenticated mutation.
       if (!['GET', 'HEAD'].includes(req.method)) {
@@ -88,7 +92,13 @@ export async function createPortal(options = {}) {
         const unlocked=!!(session(req)||facultySession(req));
         return send(res, { settings: settings(), notices: records('notices'), faculty: unlocked?records('faculty'):[], slides: records('slides'), facultyLocked:!unlocked, facultyConfigured });
       }
-      if(path==='/api/sports'&&req.method==='GET')return send(res,{events:eventCatalog(records('sportsEvents')),winners:records('winners')});
+      if(path==='/api/sports'&&req.method==='GET')return send(res,{events:eventCatalog(records('sportsEvents')),winners:await social.counts(records('winners'),visitor())});
+      const socialRoute=path.match(/^\/api\/sports\/([a-f0-9-]{36})\/(love|comments)$/);
+      if(socialRoute){const [,id,action]=socialRoute;
+        if(action==='comments'&&req.method==='GET')return send(res,await social.comments(id,url.searchParams.get('cursor')||''));
+        if(req.method==='POST'){const visitorId=visitor();rateLimit(req,res,action==='love'?'winner-love':'winner-comment-network',action==='love'?120:60);if(action==='comments')rateLimit(req,res,'winner-comment:'+visitorId,8);const input=await json(req);if(action==='love')return send(res,await social.like(id,visitorId,input.liked));await social.addComment(id,input);return send(res,{...await social.comments(id),...((await social.counts([{id}],visitorId))[0])},201);}
+        throw fail(405,'Method not allowed.');
+      }
       if(path==='/api/faculty-unlock'&&req.method==='POST'){
         if(!facultyConfigured)throw fail(503,'Faculty access is being configured. Please try again shortly.');
         const key=rateLimit(req,res,'faculty-login'),input=await json(req);
@@ -127,6 +137,10 @@ export async function createPortal(options = {}) {
         if (!current) throw fail(401, 'Please sign in to continue.');
         if (!['GET', 'HEAD'].includes(req.method) && req.headers['x-csrf-token'] !== current.csrf) throw fail(403, 'Please refresh this page and try again.');
         if (path === '/api/admin/session' && req.method === 'GET') return send(res, { username: adminUsername, csrf: current.csrf });
+        const commentList=path.match(/^\/api\/admin\/winners\/([a-f0-9-]{36})\/comments$/);
+        if(commentList&&req.method==='GET')return send(res,await social.comments(commentList[1],url.searchParams.get('cursor')||'',true));
+        const commentModeration=path.match(/^\/api\/admin\/winner-comments\/([a-f0-9-]{36})$/);
+        if(commentModeration&&req.method==='PUT'){const input=await json(req),result=await social.moderate(commentModeration[1],input.status);audit('comment.'+input.status,commentModeration[1]);return send(res,result);}
         if (path === '/api/admin/logout' && req.method === 'POST') {
           db.prepare('DELETE FROM sessions WHERE token = ?').run(current.token);
           res.setHeader('Set-Cookie', `jhss_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${production ? '; Secure' : ''}`);

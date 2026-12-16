@@ -7,7 +7,7 @@ export const defaults = {
   address: '', email: '', officeHours: '', academics: '',
   classes: 'VI–XII', medium: 'Assamese', udise: '18090301202', management: 'Department of Education'
 };
-export const kinds = ['notices', 'faculty', 'slides', 'winners', 'sportsEvents'];
+export const kinds = ['notices', 'faculty', 'slides', 'winners', 'sportsEvents', 'winnerComments'];
 export const fail = (status, message) => Object.assign(new Error(message), { status });
 export const orderFaculty = items => [...items].sort((a,b) => (a.joiningDate || '9999-12-31').localeCompare(b.joiningDate || '9999-12-31') || a.name.localeCompare(b.name, 'en', {sensitivity:'base'}) || a.id.localeCompare(b.id));
 export const text = (value, max, required = false) => {

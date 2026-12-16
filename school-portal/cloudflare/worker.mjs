@@ -1,4 +1,5 @@
 import { defaults, kinds, fail, text, record, orderFaculty, eventCatalog } from '../common.mjs';
+import { createWinnerSocial } from '../winner-social-store.mjs';
 
 const encoder = new TextEncoder();
 const hex = bytes => [...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,'0')).join('');
@@ -45,6 +46,9 @@ export default {
       const first=(sql,...args)=>db.prepare(sql).bind(...args).first();
       const run=(sql,...args)=>db.prepare(sql).bind(...args).run();
       const all=async(sql,...args)=>(await db.prepare(sql).bind(...args).all()).results;
+      const social=createWinnerSocial({first,all,run});
+      let visitorToken=request.headers.get('Cookie')?.match(/(?:^|;\s*)jhss_visitor=([a-f0-9]{32})(?:;|$)/)?.[1];
+      const visitorHeaders=()=>{if(visitorToken)return {};visitorToken=randomHex(16);return {'Set-Cookie':`jhss_visitor=${visitorToken}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000; Secure`};};
       const list=async(kind,includeDrafts=false)=>{const rows=(await all(`SELECT * FROM records WHERE kind=? ${includeDrafts?'':"AND status='published'"} ORDER BY position,created DESC`,kind)).map(decode);return kind==='faculty'?orderFaculty(rows):rows;};
       const settings=async()=>({...defaults,...JSON.parse((await first('SELECT payload FROM settings WHERE id=1'))?.payload||'{}')});
       const auth=()=>first('SELECT username,salt,verifier,version FROM admin_auth WHERE id=1');
@@ -87,7 +91,18 @@ export default {
         const unlocked=!!(await session()||await facultySession());
         const [school,notices,faculty,slides]=await Promise.all([settings(),list('notices'),unlocked?list('faculty'):[],list('slides')]);return jsonResponse({settings:school,notices,faculty,slides,facultyLocked:!unlocked,facultyConfigured});
       }
-      if(path==='/api/sports'&&method==='GET')return jsonResponse({events:eventCatalog(await list('sportsEvents')),winners:await list('winners')});
+      if(path==='/api/sports'&&method==='GET'){const headers=visitorHeaders();return jsonResponse({events:eventCatalog(await list('sportsEvents')),winners:await social.counts(await list('winners'),await digest(visitorToken))},200,headers);}
+      const socialRoute=path.match(/^\/api\/sports\/([a-f0-9-]{36})\/(love|comments)$/);
+      if(socialRoute){
+        const [,id,action]=socialRoute;
+        if(action==='comments'&&method==='GET')return jsonResponse(await social.comments(id,url.searchParams.get('cursor')||''));
+        if(method==='POST'){
+          const headers=visitorHeaders();await throttle(action==='love'?'winner-love':'winner-comment-network',action==='love'?120:60);if(action==='comments')await throttle('winner-comment:'+await digest(visitorToken),8);const input=await readJSON(request);
+          if(action==='love')return jsonResponse(await social.like(id,await digest(visitorToken),input.liked),200,headers);
+          await social.addComment(id,input);return jsonResponse({...await social.comments(id),...((await social.counts([{id}],await digest(visitorToken)))[0])},201,headers);
+        }
+        throw fail(405,'Method not allowed.');
+      }
       if(path==='/api/faculty-unlock'&&method==='POST'){
         if(!facultyConfigured)throw fail(503,'Faculty access is being configured. Please try again shortly.');
         const key=await throttle('faculty-login');const input=await readJSON(request);
@@ -122,6 +137,10 @@ export default {
         const current=await session();if(!current)throw fail(401,'Please sign in to continue.');
         if(!['GET','HEAD'].includes(method)&&!equal(request.headers.get('X-CSRF-Token'),current.csrf))throw fail(403,'Please refresh this page and try again.');
         if(path==='/api/admin/session'&&method==='GET')return jsonResponse({username:currentAuth.username,csrf:current.csrf});
+        const commentList=path.match(/^\/api\/admin\/winners\/([a-f0-9-]{36})\/comments$/);
+        if(commentList&&method==='GET')return jsonResponse(await social.comments(commentList[1],url.searchParams.get('cursor')||'',true));
+        const commentModeration=path.match(/^\/api\/admin\/winner-comments\/([a-f0-9-]{36})$/);
+        if(commentModeration&&method==='PUT'){const input=await readJSON(request);const result=await social.moderate(commentModeration[1],input.status);await auditStatement('comment.'+input.status,commentModeration[1]).run();return jsonResponse(result);}
         if(path==='/api/admin/logout'&&method==='POST'){await run('DELETE FROM sessions WHERE token=?',current.token);return jsonResponse({ok:true},200,{'Set-Cookie':'jhss_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure'});}
         if(path==='/api/admin/export'&&method==='GET')return jsonResponse({version:1,exportedAt:new Date().toISOString(),settings:await settings(),...Object.fromEntries(await Promise.all(kinds.map(async kind=>[kind,await list(kind,true)])))},200,{'Content-Disposition':'attachment; filename="jaluguti-content-backup.json"'});
         if(path==='/api/admin/settings'&&method==='PUT'){

@@ -104,3 +104,13 @@ Use Edit result to correct names, positions or photographs. Hide result removes 
 `GET /api/sports` returns public event choices and published results. While Winners is open, it checks for updates every 15 seconds and when the page returns to the foreground. New visitors see the latest published records. Result photos use the existing KV uploads and D1 records tables; no schema migration or new password is needed. Existing authentication, CSRF validation, file checks and edit-conflict protection apply. Content exports include winners and custom events. No example winners are seeded into production.
 
 Each winner upload has a Delete upload action. A confirmation dialog identifies the event and position before removing the result. Deletion removes the result from admin/public lists and revokes public access to photos without other published references. Stored photo files remain in the private file store; shared photos are preserved. Hide result remains available for reversible removal.
+
+## Visitor love reactions and comments
+
+Winner cards display shared love and comment totals. A random HttpOnly `jhss_visitor` cookie identifies a browser for one love reaction per winner post; tapping again removes that reaction. Reactions and comments use the existing records table, so no database migration or hosting change is required. Totals refresh with the Winners view every 15 seconds and update immediately after the visitor's own action.
+
+Clicking a comment count opens the discussion. Visitors enter their name (up to 60 characters), continue to the message field (up to 1000 characters), and post without a login. The browser remembers the name locally. Messages render as plain text; retries reuse a random comment ID to avoid duplicate posts. Discussions load 40 comments per page with Load more comments. Comment publication is limited to eight attempts per browser and 60 per network in 15 minutes; love requests have a separate network limit. No visitor identifiers are included in public responses.
+
+The existing admin login provides Manage comments on each winner upload, with Hide comment and Restore comment. Hidden comments do not appear publicly or contribute to the count. Discussions for hidden/deleted winner posts are unavailable to visitors. Content backups include named comments; anonymous reaction identifiers remain outside the export. The visitor social features do not grant access to school administration or the faculty directory.
+
+The homepage academic promotion and Sports Week promotional copy have been removed. The dedication below the navigation scrolls right to left in colourful type, includes a Pause/Play control, and displays without animation when reduced motion is requested.
