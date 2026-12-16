@@ -7,51 +7,48 @@ const photos = [
   {file:'road-run.jpg', caption:'Sport beyond the school field', alt:'Participants taking part in a road run during a previous sports week.'}
 ];
 
-export const SPORTS_WEEK_START='2026-12-17T08:00:00+05:30';
-export function sportsWeekCountdown(now=Date.now()){
-  const remaining=Math.max(0,Math.ceil((Date.parse(SPORTS_WEEK_START)-now)/1000));
-  return {days:Math.floor(remaining/86400),hours:Math.floor(remaining%86400/3600),minutes:Math.floor(remaining%3600/60),seconds:remaining%60,started:now>=Date.parse(SPORTS_WEEK_START)};
-}
 
-function countdownMarkup(){
-  return `<div class="sports-week-countdown"><p class="sports-countdown-heading" data-countdown-heading>Starts in</p><div class="sports-countdown-clock" role="timer" aria-live="off" aria-label="Countdown to Sports Week" data-countdown-clock>${[['days','Days'],['hours','Hours'],['minutes','Minutes'],['seconds','Seconds']].map(([key,label])=>`<div class="sports-countdown-cell"><span class="sports-countdown-value" data-countdown-unit="${key}">00</span><span class="sports-countdown-unit">${label}</span></div>`).join('')}</div><p class="sports-week-start"><time datetime="${SPORTS_WEEK_START}">Starts at <strong>8:00 AM IST</strong> on December 17</time></p></div>`;
-}
-
+const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+export const scheduleURL='/assets/sports-week/sports-week-2026-schedule.pdf';
 export function sportsWeekMarkup(){
-  return `<section id="sportsWeek" class="sports-week container" aria-labelledby="sportsWeekHeading"><div class="sports-week-copy"><p class="sports-week-kicker">PM SHRI Jaluguti Higher Secondary School</p><h1 id="sportsWeekHeading">Sports Week <span>2026</span></h1><p class="sports-week-date-label">Event dates</p><p class="sports-week-event-dates">December 17, 18, and 19, 2026</p>${countdownMarkup()}<p class="sports-week-invitation">Three days of sport, teamwork and school spirit.</p><p class="sports-week-archive-label">A look back at previous sports weeks</p></div><div class="sports-week-gallery" role="region" aria-roledescription="carousel" aria-label="Photographs from previous sports weeks"><div class="sports-week-photos">${photos.map((p,i)=>`<figure class="sports-week-slide" ${i?'hidden':''} data-sports-index="${i}" aria-label="Photograph ${i+1} of ${photos.length}"><img ${i?'data-src':'src'}="/assets/sports-week/${p.file}" alt="${p.alt}" ${i?'':'fetchpriority="high"'} decoding="async"><figcaption>${p.caption}</figcaption></figure>`).join('')}<span class="sports-week-photo-label">Previous sports weeks</span></div><div class="sports-week-controls"><div class="sports-week-dots" aria-label="Choose a photograph">${photos.map((_,i)=>`<button type="button" data-sports-dot="${i}" aria-label="Show photograph ${i+1} of ${photos.length}" ${i?'':'aria-current="true"'}></button>`).join('')}</div><span class="sports-week-counter" aria-live="off">1 / ${photos.length}</span><div class="sports-week-buttons"><button type="button" data-sports-action="previous" aria-label="Previous sports week photograph">Previous</button><button type="button" data-sports-action="pause">Pause</button><button type="button" data-sports-action="next" aria-label="Next sports week photograph">Next</button></div></div></div></section>`;
+ return '<section id="sportsWeek" class="sports-app container" aria-labelledby="sportsWeekHeading"><header class="sports-app-head"><div><p class="sports-eyebrow">Jaluguti HSS</p><h1 id="sportsWeekHeading">Sports Week <span>2026</span></h1><p class="sports-dates">December 17, 18, and 19, 2026</p></div><a class="sports-admin-link" href="/admin#sports">Admin</a></header><nav class="sports-app-nav" aria-label="Sports Week sections"><button type="button" data-sports-view="overview" aria-current="page">Overview</button><button type="button" data-sports-view="winners">Winners</button><a href="'+scheduleURL+'" download="Sports-Week-2026-Full-Schedule.pdf">Full Schedule <span class="sports-pdf-tag">PDF</span></a></nav><div data-sports-panel></div></section>';
 }
-
+function overviewMarkup(){
+ return '<div class="sports-overview"><div class="sports-gallery" role="region" aria-roledescription="carousel" aria-label="Photographs from previous sports weeks"><div class="sports-photos">'+photos.map((p,i)=>'<figure class="sports-slide" '+(i?'hidden':'')+' data-sports-index="'+i+'"><img '+(i?'data-src':'src')+'="/assets/sports-week/'+p.file+'" alt="'+p.alt+'" '+(i?'':'fetchpriority="high"')+' decoding="async"><figcaption>'+p.caption+'</figcaption></figure>').join('')+'<span class="sports-photo-label">Previous sports weeks</span></div><div class="sports-controls"><div class="sports-dots">'+photos.map((_,i)=>'<button type="button" data-sports-dot="'+i+'" aria-label="Show photograph '+(i+1)+'" '+(i?'':'aria-current="true"')+'></button>').join('')+'</div><div class="sports-photo-buttons"><button type="button" data-sports-action="previous" aria-label="Previous photograph">Previous</button><button type="button" data-sports-action="pause">Pause</button><button type="button" data-sports-action="next" aria-label="Next photograph">Next</button></div></div></div><div class="sports-overview-note"><div><p class="sports-eyebrow">Three days. One school spirit.</p><h2>Play. Cheer. Celebrate.</h2><p>Follow the events, celebrate our winners and find the full programme here.</p></div><button type="button" data-sports-view="winners" class="sports-primary">View winners</button></div></div>';
+}
+export function winnersMarkup(items,events,day='all',eventId='all'){
+ const filtered=items.filter(item=>(day==='all'||item.day===Number(day))&&(eventId==='all'||item.eventId===eventId));
+ const ids=[...new Set(filtered.map(item=>item.eventId))].sort((a,b)=>{const x=events.findIndex(e=>e.id===a),y=events.findIndex(e=>e.id===b);return (x<0?999:x)-(y<0?999:y);});
+ if(!ids.length)return '<div class="sports-empty"><span aria-hidden="true">🏅</span><h2>'+(items.length?'No results in this view':'The winners’ wall is ready')+'</h2><p>'+(items.length?'Choose another day or event.':'Winner photographs will appear here as the events take place.')+'</p></div>';
+ return ids.map(id=>{const results=filtered.filter(item=>item.eventId===id).sort((a,b)=>a.rank-b.rank||(a.name||'').localeCompare(b.name||'')),event=events.find(e=>e.id===id)||{title:results[0].eventTitle,participants:results[0].participants,day:results[0].day};return '<section class="sports-event-results"><header><p class="sports-eyebrow">Day '+event.day+' · '+esc(event.participants)+'</p><h2>'+esc(event.title)+'</h2></header><div class="sports-winner-grid">'+results.map(result=>'<article class="sports-winner-card"><h3 class="sports-position sports-position-'+result.rank+'"><span>'+['','1st','2nd','3rd'][result.rank]+'</span> Position</h3><div class="sports-winner-photos">'+result.photos.filter(photo=>/^\/media\/[a-f0-9]{32}$/.test(photo)).map((photo,i)=>'<a href="'+photo+'" target="_blank" rel="noopener" aria-label="View '+esc(result.name||event.title)+' photograph '+(i+1)+'"><img src="'+photo+'" alt="'+esc((result.name||event.title)+' - '+['','first','second','third'][result.rank]+' position')+'" loading="lazy"></a>').join('')+'</div>'+(result.name?'<p class="sports-winner-name">'+esc(result.name)+'</p>':'')+'</article>').join('')+'</div></section>';}).join('');
+}
 export function mountSportsWeek(root){
-  if(!root)return()=>{};
-  let countdownTimer;
-  const clock=root.querySelector('[data-countdown-clock]'),clockHeading=root.querySelector('[data-countdown-heading]'),clockUnits=[...root.querySelectorAll('[data-countdown-unit]')];
-  function updateCountdown(){
-    const values=sportsWeekCountdown();
-    clockUnits.forEach(unit=>{const value=String(values[unit.dataset.countdownUnit]).padStart(2,'0');if(unit.textContent!==value)unit.textContent=value;});
-    clockHeading.textContent=values.started?'Sports Week has begun':'Starts in';
-    clock.setAttribute('aria-label',values.started?'Sports Week has begun':`${values.days} days, ${values.hours} hours, ${values.minutes} minutes and ${values.seconds} seconds until Sports Week begins`);
-    if(values.started&&countdownTimer)clearInterval(countdownTimer);
-    return values.started;
-  }
-  if(!updateCountdown())countdownTimer=setInterval(updateCountdown,1000);
-  const slides=[...root.querySelectorAll('[data-sports-index]')],dots=[...root.querySelectorAll('[data-sports-dot]')];
-  const pauseButton=root.querySelector('[data-sports-action="pause"]'),counter=root.querySelector('.sports-week-counter');
-  const motion=matchMedia('(prefers-reduced-motion: reduce)');
-  let index=0,paused=motion.matches,hovered=false,focused=false;
-  const loadImage=i=>{const img=slides[i].querySelector('img');if(img.dataset.src){img.src=img.dataset.src;delete img.dataset.src;}};
-  function draw(next){
-    index=(next+slides.length)%slides.length;
-    loadImage(index);loadImage((index+1)%slides.length);
-    slides.forEach((slide,i)=>{slide.hidden=i!==index;});
-    dots.forEach((dot,i)=>{if(i===index)dot.setAttribute('aria-current','true');else dot.removeAttribute('aria-current');});
-    counter.textContent=`${index+1} / ${slides.length}`;
-    pauseButton.textContent=paused?'Play':'Pause';pauseButton.setAttribute('aria-label',paused?'Play sports week slideshow':'Pause sports week slideshow');
-  }
-  const click=event=>{const button=event.target.closest('button');if(!button||!root.contains(button))return;if(button.dataset.sportsDot!==undefined)draw(Number(button.dataset.sportsDot));else if(button.dataset.sportsAction==='next')draw(index+1);else if(button.dataset.sportsAction==='previous')draw(index-1);else if(button.dataset.sportsAction==='pause'){paused=!paused;if(!paused){hovered=false;focused=false;}draw(index);}};
-  const enter=()=>hovered=true,leave=()=>hovered=false,focus=()=>focused=true,blur=event=>focused=root.contains(event.relatedTarget);
-  const motionChange=()=>{if(motion.matches){paused=true;draw(index);}};
-  root.addEventListener('click',click);root.addEventListener('pointerenter',enter);root.addEventListener('pointerleave',leave);root.addEventListener('focusin',focus);root.addEventListener('focusout',blur);motion.addEventListener('change',motionChange);
-  draw(0);
+ if(!root)return()=>{};
+ const panel=root.querySelector('[data-sports-panel]');let view='overview',carouselCleanup=()=>{},disposed=false,refreshTimer,data={events:[],winners:[]},day='all',eventId='all',busy=false,signature='';
+ const controller=new AbortController();
+ function gallery(){
+  const slides=[...panel.querySelectorAll('[data-sports-index]')],dots=[...panel.querySelectorAll('[data-sports-dot]')],pause=panel.querySelector('[data-sports-action="pause"]');
+  const motion=matchMedia('(prefers-reduced-motion: reduce)');let index=0,paused=motion.matches,hovered=false,focused=false;
+  const load=i=>{const img=slides[i].querySelector('img');if(img.dataset.src){img.src=img.dataset.src;delete img.dataset.src;}};
+  function draw(next){index=(next+slides.length)%slides.length;load(index);load((index+1)%slides.length);slides.forEach((slide,i)=>slide.hidden=i!==index);dots.forEach((dot,i)=>{if(i===index)dot.setAttribute('aria-current','true');else dot.removeAttribute('aria-current');});pause.textContent=paused?'Play':'Pause';}
+  const click=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.sportsDot!==undefined)draw(Number(b.dataset.sportsDot));else if(b.dataset.sportsAction==='previous')draw(index-1);else if(b.dataset.sportsAction==='next')draw(index+1);else if(b.dataset.sportsAction==='pause'){paused=!paused;if(!paused){hovered=false;focused=false;}draw(index);}};
+  const enter=()=>hovered=true,leave=()=>hovered=false,focus=()=>focused=true,blur=e=>focused=panel.contains(e.relatedTarget),change=()=>{if(motion.matches){paused=true;draw(index);}};
+  panel.addEventListener('click',click);panel.addEventListener('pointerenter',enter);panel.addEventListener('pointerleave',leave);panel.addEventListener('focusin',focus);panel.addEventListener('focusout',blur);motion.addEventListener('change',change);draw(0);
   const timer=setInterval(()=>{if(!paused&&!hovered&&!focused&&!document.hidden)draw(index+1);},5000);
-  return()=>{clearInterval(timer);clearInterval(countdownTimer);root.removeEventListener('click',click);root.removeEventListener('pointerenter',enter);root.removeEventListener('pointerleave',leave);root.removeEventListener('focusin',focus);root.removeEventListener('focusout',blur);motion.removeEventListener('change',motionChange);};
+  return()=>{clearInterval(timer);panel.removeEventListener('click',click);panel.removeEventListener('pointerenter',enter);panel.removeEventListener('pointerleave',leave);panel.removeEventListener('focusin',focus);panel.removeEventListener('focusout',blur);motion.removeEventListener('change',change);};
+ }
+ function drawResults(){panel.querySelector('[data-winners-results]').innerHTML=winnersMarkup(data.winners,data.events,day,eventId);panel.querySelector('[data-winners-count]').textContent=data.winners.length+' published '+(data.winners.length===1?'result':'results');}
+ function drawWinners(){
+  panel.innerHTML='<div class="sports-winners"><div class="sports-results-heading"><div><h2>Winners</h2><p data-winners-count></p></div><button type="button" class="sports-refresh" data-refresh>Refresh</button></div><div class="sports-filters"><label>Day<select data-winner-day><option value="all">All days</option>'+[1,2,3].map(n=>'<option value="'+n+'" '+(day==n?'selected':'')+'>Day '+n+' · December '+(16+n)+'</option>').join('')+'</select></label><label>Event<select data-winner-event><option value="all">All events</option>'+data.events.filter(event=>data.winners.some(w=>w.eventId===event.id)).map(event=>'<option value="'+esc(event.id)+'" '+(eventId===event.id?'selected':'')+'>'+esc(event.title+' · '+event.participants)+'</option>').join('')+'</select></label></div><p class="sports-update-status" role="status" data-update-status>Results update automatically.</p><div data-winners-results></div></div>';
+  panel.querySelector('[data-winner-day]').onchange=e=>{day=e.target.value;drawResults();};panel.querySelector('[data-winner-event]').onchange=e=>{eventId=e.target.value;drawResults();};panel.querySelector('[data-refresh]').onclick=()=>refresh(true);drawResults();
+ }
+ async function refresh(manual=false){
+  if(busy||disposed||view!=='winners')return;busy=true;const button=panel.querySelector('[data-refresh]');if(button)button.disabled=true;
+  try{const response=await fetch('/api/sports',{cache:'no-store',signal:controller.signal});if(!response.ok)throw Error('Results could not load.');const next=await response.json();if(disposed||view!=='winners')return;const nextSignature=JSON.stringify(next);data=next;if(signature!==nextSignature||!panel.querySelector('[data-winners-results]')){signature=nextSignature;drawWinners();}else if(manual)panel.querySelector('[data-update-status]').textContent='Up to date. Results update automatically.';}
+  catch(error){if(disposed)return;if(!panel.querySelector('[data-winners-results]')){drawWinners();panel.querySelector('[data-winners-results]').innerHTML='';}if(view==='winners')panel.querySelector('[data-update-status]').textContent='Unable to refresh results. Check your connection and tap Refresh.';}
+  finally{busy=false;const refreshButton=panel.querySelector('[data-refresh]');if(refreshButton)refreshButton.disabled=false;}
+ }
+ function show(next){if(next===view&&panel.children.length)return;carouselCleanup();view=next;root.querySelectorAll('.sports-app-nav [data-sports-view]').forEach(b=>{if(b.dataset.sportsView===view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});if(view==='overview'){panel.innerHTML=overviewMarkup();carouselCleanup=gallery();}else{panel.innerHTML='<p class="sports-loading" role="status">Loading winners…</p>';signature='';refresh();}}
+ const click=e=>{const b=e.target.closest('[data-sports-view]');if(b)show(b.dataset.sportsView);};const visible=()=>{if(!document.hidden)refresh();};root.addEventListener('click',click);document.addEventListener('visibilitychange',visible);window.addEventListener('focus',visible);show('overview');refreshTimer=setInterval(()=>{if(!document.hidden)refresh();},15000);
+ return()=>{disposed=true;controller.abort();carouselCleanup();clearInterval(refreshTimer);root.removeEventListener('click',click);document.removeEventListener('visibilitychange',visible);window.removeEventListener('focus',visible);};
 }

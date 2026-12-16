@@ -1,4 +1,4 @@
-import { defaults, kinds, fail, text, record, orderFaculty } from './common.mjs';
+import { defaults, kinds, fail, text, record, orderFaculty, eventCatalog } from './common.mjs';
 import http from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const scryptAsync = promisify(scrypt);
 const root = dirname(fileURLToPath(import.meta.url));
-const mimeTypes = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8' };
+const mimeTypes = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8', '.jpg':'image/jpeg', '.pdf':'application/pdf' };
 const hashToken = token => createHash('sha256').update(token).digest('hex');
 
 export async function createPortal(options = {}) {
@@ -88,6 +88,7 @@ export async function createPortal(options = {}) {
         const unlocked=!!(session(req)||facultySession(req));
         return send(res, { settings: settings(), notices: records('notices'), faculty: unlocked?records('faculty'):[], slides: records('slides'), facultyLocked:!unlocked, facultyConfigured });
       }
+      if(path==='/api/sports'&&req.method==='GET')return send(res,{events:eventCatalog(records('sportsEvents')),winners:records('winners')});
       if(path==='/api/faculty-unlock'&&req.method==='POST'){
         if(!facultyConfigured)throw fail(503,'Faculty access is being configured. Please try again shortly.');
         const key=rateLimit(req,res,'faculty-login'),input=await json(req);
@@ -162,7 +163,7 @@ export async function createPortal(options = {}) {
           db.prepare('INSERT INTO uploads(id,mime,name,created) VALUES (?,?,?,?)').run(id, mime, name, new Date().toISOString());
           return send(res, { url: `/media/${id}`, name, mime }, 201);
         }
-        const match = path.match(/^\/api\/admin\/(notices|faculty|slides)(?:\/([a-f0-9-]{36}))?$/);
+        const match = path.match(/^\/api\/admin\/(notices|faculty|slides|winners|sportsEvents)(?:\/([a-f0-9-]{36}))?$/);
         if (match) {
           const [, kind, id] = match;
           if (req.method === 'GET' && !id) return send(res, { items: records(kind, true) });
@@ -172,6 +173,12 @@ export async function createPortal(options = {}) {
             const input = await json(req);
             if (existing && input.updated !== existing.updated) throw fail(409, 'Someone else changed this item. Reload the list before editing again.');
             const value = record(kind, input);
+            if(kind==='winners'){
+              const event=eventCatalog(records('sportsEvents')).find(event=>event.id===value.payload.eventId);
+              if(!event)throw fail(400,'This event is unavailable. Refresh the event list.');
+              value.payload.photos.forEach(photo=>checkMedia(photo,true));
+              Object.assign(value.payload,{eventTitle:event.title,participants:event.participants,day:event.day});
+            }
             for (const key of ['photo', 'attachment']) if (value.payload[key]) checkMedia(value.payload[key], key === 'photo');
             const recordId = id || crypto.randomUUID(); const now = new Date(Math.max(Date.now(), existing ? Date.parse(existing.updated) + 1 : 0)).toISOString();
             db.prepare('INSERT INTO records(id,kind,payload,status,position,created,updated) VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,status=excluded.status,position=excluded.position,updated=excluded.updated').run(recordId, kind, JSON.stringify(value.payload), value.status, value.position, existing?.created || now, now);
@@ -191,7 +198,7 @@ export async function createPortal(options = {}) {
       const mediaMatch = path.match(/^\/media\/([a-f0-9]{32})$/);
       if (mediaMatch) {
         const id = mediaMatch[1]; const upload = db.prepare('SELECT * FROM uploads WHERE id = ?').get(id);
-        const publicReference = db.prepare("SELECT 1 FROM records WHERE kind!='faculty' AND status='published' AND (json_extract(payload,'$.photo')=? OR json_extract(payload,'$.attachment')=?) LIMIT 1").get(path, path);
+        const publicReference = db.prepare("SELECT 1 FROM records WHERE kind!='faculty' AND status='published' AND (json_extract(payload,'$.photo')=? OR json_extract(payload,'$.attachment')=? OR EXISTS(SELECT 1 FROM json_each(records.payload,'$.photos') WHERE value=?)) LIMIT 1").get(path, path, path);
         const facultyPhoto=db.prepare("SELECT 1 FROM records WHERE kind='faculty' AND status='published' AND json_extract(payload,'$.photo')=? LIMIT 1").get(path);
         if (!upload || (!publicReference && settings().principalPhoto !== path && !session(req) && !(facultyPhoto&&facultySession(req)))) throw fail(404, 'File not found.');
         const data = await readFile(resolve(uploadDir, id));

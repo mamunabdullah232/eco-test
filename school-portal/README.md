@@ -92,3 +92,13 @@ This is a manual import, not an ongoing government-portal connection. Never impo
 The public faculty directory and its photographs require the shared viewing password. Public responses contain no faculty profiles until a visitor has a valid faculty session; signed-in administrators can preview profiles. Faculty viewing sessions last one hour and grant no editing access. Incorrect passwords are rate-limited.
 
 Configure FACULTY_PASSWORD as an encrypted secret in the production Cloudflare Pages project and redeploy. For the portable Node server, provide it through the hosting environment. No faculty password, verifier or replayable password derivative belongs in source control or browser assets. If the secret is missing, viewing access fails closed while the school website and admin remain usable.
+
+## Sports Week 2026
+
+The Sports Week section has Overview, Winners and a downloadable public PDF schedule. The countdown has been removed. The 47 initial event/group choices come from the supplied teacher duty list; the public schedule retains event times and participants but excludes teacher assignments and signatures.
+
+Open `/admin#sports` with the existing administrator login. Select an event, select first/second/third position, optionally enter a winner or team name, then choose up to six photographs or use Take photo on a compatible phone. Choosing photos immediately uploads and publishes the result. Images are resized to at most 1600 pixels and encoded as JPEG in the browser. Photo capture uses the phone's native file picker; desktop browsers may offer a file chooser instead.
+
+Use Edit result to correct names, positions or photographs. Hide result removes a result from public view and retains it for restoration. Add an event to the dropdown adds a new event/group choice without a code deployment. Original schedule changes require replacing the static PDF; adding a dropdown event does not revise the PDF.
+
+`GET /api/sports` returns public event choices and published results. While Winners is open, it checks for updates every 15 seconds and when the page returns to the foreground. New visitors see the latest published records. Result photos use the existing KV uploads and D1 records tables; no schema migration or new password is needed. Existing authentication, CSRF validation, file checks and edit-conflict protection apply. Content exports include winners and custom events. No example winners are seeded into production.

@@ -1,4 +1,4 @@
-import { defaults, kinds, fail, text, record, orderFaculty } from '../common.mjs';
+import { defaults, kinds, fail, text, record, orderFaculty, eventCatalog } from '../common.mjs';
 
 const encoder = new TextEncoder();
 const hex = bytes => [...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,'0')).join('');
@@ -87,6 +87,7 @@ export default {
         const unlocked=!!(await session()||await facultySession());
         const [school,notices,faculty,slides]=await Promise.all([settings(),list('notices'),unlocked?list('faculty'):[],list('slides')]);return jsonResponse({settings:school,notices,faculty,slides,facultyLocked:!unlocked,facultyConfigured});
       }
+      if(path==='/api/sports'&&method==='GET')return jsonResponse({events:eventCatalog(await list('sportsEvents')),winners:await list('winners')});
       if(path==='/api/faculty-unlock'&&method==='POST'){
         if(!facultyConfigured)throw fail(503,'Faculty access is being configured. Please try again shortly.');
         const key=await throttle('faculty-login');const input=await readJSON(request);
@@ -147,13 +148,19 @@ export default {
           try{await env.FILES.put(id,bytes.buffer);}catch(error){await run('DELETE FROM uploads WHERE id=?',id);throw error;}
           return jsonResponse({url:`/media/${id}`,name,mime},201);
         }
-        const match=path.match(/^\/api\/admin\/(notices|faculty|slides)(?:\/([a-f0-9-]{36}))?$/);
+        const match=path.match(/^\/api\/admin\/(notices|faculty|slides|winners|sportsEvents)(?:\/([a-f0-9-]{36}))?$/);
         if(match){const[,kind,id]=match;
           if(method==='GET'&&!id)return jsonResponse({items:await list(kind,true)});
           const existing=id&&await first('SELECT * FROM records WHERE id=? AND kind=?',id,kind);if(id&&!existing)throw fail(404,'This item no longer exists.');
           if((method==='POST'&&!id)||(method==='PUT'&&id)){
             const input=await readJSON(request);if(existing&&input.updated!==existing.updated)throw fail(409,'Someone else changed this item. Reload the list before editing again.');
             const value=record(kind,input);for(const key of ['photo','attachment'])if(value.payload[key])await checkMedia(value.payload[key],key==='photo');
+            if(kind==='winners'){
+              const event=eventCatalog(await list('sportsEvents')).find(event=>event.id===value.payload.eventId);
+              if(!event)throw fail(400,'This event is unavailable. Refresh the event list.');
+              for(const photo of value.payload.photos)await checkMedia(photo,true);
+              Object.assign(value.payload,{eventTitle:event.title,participants:event.participants,day:event.day});
+            }
             const recordId=id||crypto.randomUUID(),now=new Date(Math.max(Date.now(),existing?Date.parse(existing.updated)+1:0)).toISOString();
             const statement=existing?db.prepare('UPDATE records SET payload=?,status=?,position=?,updated=? WHERE id=? AND kind=? AND updated=?').bind(JSON.stringify(value.payload),value.status,value.position,now,id,kind,input.updated):db.prepare('INSERT INTO records(id,kind,payload,status,position,created,updated) VALUES (?,?,?,?,?,?,?)').bind(recordId,kind,JSON.stringify(value.payload),value.status,value.position,now,now);
             const result=await statement.run();if(result.meta.changes!==1)throw fail(409,'Someone else changed this item. Reload the list before editing again.');
@@ -167,7 +174,7 @@ export default {
       if(mediaMatch&&['GET','HEAD'].includes(method)){
         if(!env.FILES)throw fail(503,'File storage has not been connected yet.');
         const upload=await first('SELECT * FROM uploads WHERE id=?',mediaMatch[1]);if(!upload)throw fail(404,'File not found.');
-        const published=await first("SELECT 1 FROM records WHERE kind!='faculty' AND status='published' AND (json_extract(payload,'$.photo')=? OR json_extract(payload,'$.attachment')=?) LIMIT 1",path,path);
+        const published=await first("SELECT 1 FROM records WHERE kind!='faculty' AND status='published' AND (json_extract(payload,'$.photo')=? OR json_extract(payload,'$.attachment')=? OR EXISTS(SELECT 1 FROM json_each(records.payload,'$.photos') WHERE value=?)) LIMIT 1",path,path,path);
         const facultyPhoto=await first("SELECT 1 FROM records WHERE kind='faculty' AND status='published' AND json_extract(payload,'$.photo')=? LIMIT 1",path);
         if(!published&&(await settings()).principalPhoto!==path&&!await session()&&!(facultyPhoto&&await facultySession()))throw fail(404,'File not found.');
         const bytes=await env.FILES.get(mediaMatch[1],'arrayBuffer');

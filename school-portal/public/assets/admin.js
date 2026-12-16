@@ -1,9 +1,10 @@
 import { mountFacultyImport } from './faculty-import.js';
+import { mountSportsAdmin } from './sports-admin.js';
 import { passwordProof, freshSalt } from './auth.js';
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const media=value=>/^\/media\/[a-f0-9]{32}$/.test(value||'')?value:'';
-let csrf='',tab='notices',items=[],editing=null,dirty=false,toastTimer,loadId=0,authConfig={kind:'password',needsSetup:false};
+let csrf='',tab=location.hash==='#sports'?'sports':'notices',items=[],editing=null,dirty=false,toastTimer,loadId=0,authConfig={kind:'password',needsSetup:false};
 function toast(message,error=false){clearTimeout(toastTimer);$('toast').textContent=message;$('toast').classList.toggle('error',error);$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,6000);}
 async function api(path,options={}){
   const response=await fetch(path,{...options,headers:{...(options.body && !(options.body instanceof FormData)?{'Content-Type':'application/json'}:{}),...(csrf?{'X-CSRF-Token':csrf}:{}),...options.headers},cache:'no-store'});
@@ -21,6 +22,7 @@ const titles={notices:['Notice Board','Add announcements, attach files and publi
 async function loadTab(){
   const requestId=++loadId;document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===tab)));$('workspace').innerHTML='<p class="muted" role="status">Loading…</p>';
   try{
+    if(tab==='sports'){$('workspace').innerHTML='<div id="sportsAdminMount"></div>';await mountSportsAdmin($('sportsAdminMount'),api,toast,value=>dirty=value);return;}
     if(tab==='backup'){drawBackup();return;}
     if(tab==='settings'){const data=await api('/api/site');if(requestId===loadId)drawSettings(data.settings);return;}
     const data=await api(`/api/admin/${tab}`);if(requestId!==loadId)return;items=data.items;drawList();
